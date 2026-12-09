@@ -4,8 +4,8 @@ export type Value = string | number | boolean | null | string[];
 /** '' means "not localised" (see schema.ts). */
 export const NO_LOCALE = "";
 
-export type AuthorType = "user" | "supplier" | "rule" | "import";
-export type Provenance = "supplier" | "manual" | "rule" | "import";
+export type AuthorType = "user" | "supplier" | "rule" | "import" | "agent";
+export type Provenance = "supplier" | "manual" | "rule" | "import" | "agent";
 
 /** A user's edit is a manual fix; every other author type keeps its own name. */
 export function provenanceOf(authorType: AuthorType): Provenance {

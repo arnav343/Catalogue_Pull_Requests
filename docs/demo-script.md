@@ -71,6 +71,23 @@ sources (supplier / manual / rule / import) and the last commit per field.
    change fixes the source and every copy blame found. (Every merged PR also has **↩ Revert**, but reverting #12
    would undo all 29 weights it synced, and not the copies #17 made.)
 
+## Bonus — The Fix-it agent: AI that writes PRs, checked before a person merges (40 s)
+
+Do this **after** the five incidents, so the PR numbers above stay the same.
+
+1. **Channels** → *PDF catalogue*: "Description must be at most 400 characters" fails for 3 products →
+   **🤖 Fix with agent**.
+2. The run page shows every step: it read the 3 failures, planned (keep name, pack quantity and weight, add nothing),
+   proposed shorter texts, and **our checks** verified them: length, no invented numbers, and the impact preview
+   (**3 errors fixed, 0 new**). Only then could it open a PR. With an API key the model writes the texts and you
+   can see it correct itself when a check fails; without one, an offline method does it.
+3. **Review PR →** a normal PR, badge "🤖 opened by an agent". Merge it: a person decides, never the agent.
+4. Back on **Channels**, press **🤖 Fix with agent** on *Marketplace → GTIN is required*: the agent refuses to invent
+   GTINs and drafts a request to the supplier. On *Category must map to the marketplace taxonomy* it traces the
+   40 failures to **PR #28** by blame and offers the revert.
+
+Message: *"The agent proposes, our checks verify, a person merges. That's what makes AI safe on product data."*
+
 ## 4:40 — Metrics (20 s)
 
 **Metrics**: channel errors and listing rejections introduced by releases, manual fixes overwritten by imports

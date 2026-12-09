@@ -8,6 +8,7 @@ const ITEMS = [
   { href: "/catalogue", label: "Catalogue", icon: "▦" },
   { href: "/bisect", label: "Bisect", icon: "⌖" },
   { href: "/channels", label: "Channels", icon: "⇶" },
+  { href: "/agents", label: "Agents", icon: "🤖" },
   { href: "/activity", label: "Activity", icon: "◷" },
   { href: "/metrics", label: "Metrics", icon: "◔" },
 ];

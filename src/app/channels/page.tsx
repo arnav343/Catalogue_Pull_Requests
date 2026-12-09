@@ -2,6 +2,8 @@ import { connection } from "next/server";
 import { evaluate } from "@/lib/channels/engine";
 import { loadCatalogue, loadChannels } from "@/lib/pr/service";
 import { Badge, Box, PageHeader } from "@/components/ui";
+import { runFixit } from "@/app/agents/actions";
+import { AgentButton } from "@/app/agents/AgentButton";
 
 export default async function ChannelsPage() {
   await connection();
@@ -10,7 +12,7 @@ export default async function ChannelsPage() {
 
   return (
     <div>
-      <PageHeader title="Channels" subtitle="How product fields map to each sales channel, the rules each channel enforces, and how the current main branch scores." />
+      <PageHeader title="Channels" subtitle="How product fields map to each sales channel, the rules each channel enforces, and how the current main branch scores. 🤖 Fix with agent lets an AI agent propose a fix as a pull request." />
       <div className="space-y-4">
         {channels.map((c) => {
           const { issues } = evaluate(c, products);
@@ -29,6 +31,9 @@ export default async function ChannelsPage() {
                     const n = issues.filter((x) => x.ruleIndex === i).length;
                     return (
                       <tr key={i}><td className="py-0.5 pr-2">{r.description}</td>
+                        <td className="py-0.5 pr-2 text-right">{n > 0 && r.severity === "error" && (
+                          <form action={runFixit}><input type="hidden" name="channel" value={c.key} /><input type="hidden" name="rule" value={i} /><AgentButton /></form>
+                        )}</td>
                         <td className="py-0.5 text-right">{n ? <Badge tone={r.severity === "error" ? "danger" : "attention"}>{n}</Badge> : <Badge tone="success">0</Badge>}</td></tr>
                     );
                   })}</tbody></table>

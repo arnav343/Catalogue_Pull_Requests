@@ -22,7 +22,7 @@ function chunk<T>(items: T[], size = BATCH): T[][] {
 }
 
 async function reset() {
-  await db.execute(dsql`TRUNCATE bisect_runs, releases, sales_daily, supplier_feed_rows, supplier_feeds, channel_rules, channel_mappings,
+  await db.execute(dsql`TRUNCATE agent_runs, bisect_runs, releases, sales_daily, supplier_feed_rows, supplier_feeds, channel_rules, channel_mappings,
     channels, pr_changes, pull_requests, field_state, changes, commits, products, attributes RESTART IDENTITY CASCADE`);
 }
 

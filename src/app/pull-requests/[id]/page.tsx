@@ -13,6 +13,7 @@ import { Badge, Box, CommitLink, Contrast, EmptyState, ProductImage, ValueView, 
 import { KindBadge, StatusBadge } from "../badges";
 import { mergePr, rejectPr, revertPr } from "../actions";
 import { ConflictsTab } from "./conflicts";
+import { agentRunForPr } from "@/lib/agents/fixitService";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -24,7 +25,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   await connection();
   const id = Number((await params).id);
   const sp = await searchParams;
-  const [data, preview, reverts] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id)]);
+  const [data, preview, reverts, agentRun] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id), agentRunForPr(id)]);
   if (!data || !preview) notFound();
   const { pr, rows } = data;
   const { impact, channels, catalogue } = preview;
@@ -66,6 +67,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         <span>· {products} products · {rows.length} fields</span>
         {pr.mergeCommitId && <span>· merged as <CommitLink id={pr.mergeCommitId} /> {fmtDate(pr.mergedAt)}</span>}
         {reverts.map((r) => <Badge key={r.id} tone={r.status === "merged" ? "danger" : "attention"}>{r.status === "merged" ? "reverted by" : "revert open:"} <Link href={`/pull-requests/${r.id}`} className="ml-1 underline">#{r.id}</Link></Badge>)}
+        {agentRun && <Badge tone="accent">🤖 opened by an agent · <Link href={`/agents/${agentRun.id}`} className="ml-1 underline">run #{agentRun.id}</Link></Badge>}
         {pr.revertOfPrId && <Badge tone="attention">reverts <Link href={`/pull-requests/${pr.revertOfPrId}`} className="ml-1 underline">#{pr.revertOfPrId}</Link></Badge>}
         {pr.kind === "supplier_feed" && <Badge tone={manualFixesOverwritten ? "danger" : "success"}>manual fixes overwritten = {manualFixesOverwritten}</Badge>}
       </div>

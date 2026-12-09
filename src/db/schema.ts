@@ -10,9 +10,9 @@ import {
 } from "drizzle-orm/pg-core";
 
 export const attributeType = pgEnum("attribute_type", ["text", "number", "enum", "list"]);
-export const authorType = pgEnum("author_type", ["user", "supplier", "rule", "import"]);
-export const provenance = pgEnum("provenance", ["supplier", "manual", "rule", "import"]);
-export const prKind = pgEnum("pr_kind", ["bulk_import", "price_rule", "category_change", "value_rename", "supplier_feed", "manual_edit"]);
+export const authorType = pgEnum("author_type", ["user", "supplier", "rule", "import", "agent"]);
+export const provenance = pgEnum("provenance", ["supplier", "manual", "rule", "import", "agent"]);
+export const prKind = pgEnum("pr_kind", ["bulk_import", "price_rule", "category_change", "value_rename", "supplier_feed", "manual_edit", "agent_fix"]);
 export const prStatus = pgEnum("pr_status", ["open", "merged", "rejected"]);
 export const resolution = pgEnum("resolution", ["take_ours", "take_theirs", "custom"]);
 export const channelKey = pgEnum("channel_key", ["marketplace", "b2b_shop", "ads", "pdf_catalogue", "translations"]);
@@ -112,6 +112,25 @@ export const prChanges = pgTable("pr_changes", {
   feedBaseValue: jsonb("feed_base_value"), // supplier merge: value in the previous feed version
   excluded: boolean("excluded").notNull().default(false), // left out of the merge (breaking product or "keep ours")
 }, (t) => [index("pr_changes_pr_idx").on(t.prId)]);
+
+/** One run of an AI agent: what triggered it, every step (tool calls and checks), and the outcome. */
+export const agentRuns = pgTable("agent_runs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  agent: text("agent").notNull(),                          // "fixit"
+  trigger: jsonb("trigger").$type<Record<string, unknown>>().notNull(),
+  mode: text("mode").notNull(),                            // "llm" | "scripted" (no API key)
+  model: text("model"),
+  status: text("status").notNull(),                        // opened_pr | diagnosed | no_fix | failed
+  title: text("title").notNull(),
+  summary: text("summary").notNull(),
+  steps: jsonb("steps").$type<unknown[]>().notNull(),
+  prId: integer("pr_id"),
+  tokensIn: integer("tokens_in").notNull().default(0),
+  tokensOut: integer("tokens_out").notNull().default(0),
+  createdBy: text("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  durationMs: integer("duration_ms").notNull(),
+});
 
 export const bisectRuns = pgTable("bisect_runs", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),

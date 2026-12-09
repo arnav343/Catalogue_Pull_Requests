@@ -6,6 +6,8 @@ the release behind a sales drop; blame traces a wrong value back to the commit t
 
 - 5-minute walkthrough: [docs/demo-script.md](docs/demo-script.md)
 - Planted demo incidents and their IDs: [docs/demo-data.md](docs/demo-data.md)
+- Using it with Intershop and other platforms: [docs/using-with-intershop.md](docs/using-with-intershop.md)
+- AI and agentic AI opportunities: [docs/ai-opportunities.md](docs/ai-opportunities.md)
 
 ## Run it
 
@@ -15,7 +17,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000
-npm test        # 72 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 84 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -42,6 +44,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
 | Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
 | Product images | Every product has a main photo (`image_url`, a normal versioned field): thumbnails in the catalogue, PR diffs and supplier conflicts show old vs new picture, the edit form previews a new URL | catalogue, product page, PRs |
+| Fix-it agent (AI) | On `/channels`, **🤖 Fix with agent** next to a failing rule. The agent diagnoses it: text it can rewrite (it proposes, our checks verify length, kept facts and the impact preview, and only then can it open a PR), failures caused by an earlier PR (blame → recommends a revert), or data only the supplier has (drafts a request, never invents values). It never changes the team's manual fixes and cannot merge. Every step is logged | `/channels`, `/agents` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
 
@@ -54,7 +57,12 @@ No `.env` is needed. Optional settings (see `.env.example`):
 - **Core logic is pure and tested** (`src/lib/`): channel render/validate (`channels/engine.ts`), impact preview
   (`pr/impact.ts`), PR generators, CSV parsing and single-product edit validation (`pr/generators.ts`), three-way merge (`merge/threeWay.ts`), revert (`pr/revert.ts`), fuzzer (`fuzz.ts`), bisect
   (`bisect.ts`), blame (`blame.ts`), commit replay (`commits/replay.ts`). The UI and server actions stay thin.
-- **LLM** (`src/lib/llm.ts`, `src/lib/explain.ts`) only explains: PR summaries, conflicts and bisect results. It gets
+- **Agents** (`src/lib/agents/`): `fixit.ts` (pure: diagnosis, rewrite checks, offline fallback), `runtime.ts` (a
+  tool-use loop on the Anthropic API with Zod-typed tools, step log and turn budget), `fixitService.ts` (database
+  side). The strongest tool an agent has is "open a pull request", and it is re-checked in code before it opens.
+  Without `LLM_API_KEY` the agent uses a deterministic offline method, so the demo still works. Runs are stored in
+  `agent_runs` and shown on `/agents`.
+- **LLM** (`src/lib/llm.ts`, `src/lib/explain.ts`) explains: PR summaries, conflicts and bisect results. It gets
   compact structured facts (never the catalogue), returns schema-validated JSON, and falls back to template text on
   any error, refusal or invalid output. It never decides a merge or changes data.
 - **Seed** (`scripts/seed.ts`, generators in `src/lib/seed/`) is deterministic: 500 products, 41 historical commits

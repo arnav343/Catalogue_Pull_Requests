@@ -60,6 +60,7 @@ export function prAuthorType(kind: PrKind): AuthorType {
     case "supplier_feed": return "supplier";
     case "bulk_import": return "import";
     case "manual_edit": return "user"; // → provenance "manual": the supplier merge protects it
+    case "agent_fix": return "agent";  // written by an AI agent, approved by the person who merged it
     default: return "user";
   }
 }

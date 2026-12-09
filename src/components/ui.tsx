@@ -27,12 +27,12 @@ export function Badge({ children, tone = "neutral" }: { children: ReactNode; ton
   return <span className={`inline-flex items-center rounded-full border px-2 py-px text-xs font-medium whitespace-nowrap ${TONES[tone]}`}>{children}</span>;
 }
 
-const PROVENANCE_TONE = { supplier: "accent", manual: "success", rule: "attention", import: "neutral" } as const;
+const PROVENANCE_TONE = { supplier: "accent", manual: "success", rule: "attention", import: "neutral", agent: "accent" } as const;
 export function ProvenanceBadge({ value }: { value: keyof typeof PROVENANCE_TONE }) {
   return <Badge tone={PROVENANCE_TONE[value]}>{value}</Badge>;
 }
 
-const AUTHOR_TONE = { user: "success", supplier: "accent", rule: "attention", import: "neutral" } as const;
+const AUTHOR_TONE = { user: "success", supplier: "accent", rule: "attention", import: "neutral", agent: "accent" } as const;
 export function AuthorTypeBadge({ value }: { value: keyof typeof AUTHOR_TONE }) {
   return <Badge tone={AUTHOR_TONE[value]}>{value}</Badge>;
 }

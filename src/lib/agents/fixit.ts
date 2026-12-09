@@ -1,0 +1,200 @@
+// Fix-it agent, pure part: diagnose a failing channel rule, check proposed rewrites, and the offline fallback.
+// The agent may only *propose*: every rewrite must pass these deterministic checks (length, no invented facts,
+// impact preview with zero new errors) before a pull request can be opened, and a person merges it.
+import { checkRecord, render, type ChannelDef, type Issue, type ProductState } from "../channels/engine";
+import { computeImpact, type Proposal } from "../pr/impact";
+import { feedKey, fieldKey, type Provenance, type Value } from "../values";
+
+/** Where a field's current value came from: the last commit that wrote it. */
+export interface FieldOrigin {
+  commitId: number;
+  prId: number | null;
+  prTitle: string | null;
+  oldValue: Value;
+}
+
+export interface RewriteTarget {
+  productId: number;
+  sku: string;
+  current: string;
+  facts: { weightKg: number | null; packQty: number | null };
+}
+
+export type Diagnosis =
+  | { kind: "rewrite_text"; attributeKey: string; locale: string; max: number; targets: RewriteTarget[]; skippedManual: string[] }
+  | { kind: "introduced_by_pr"; prId: number; prTitle: string; attributeKey: string; locale: string; products: number; share: number; examples: Array<{ sku: string; before: Value; now: Value }> }
+  | { kind: "needs_source_data"; attributeKey: string; locale: string; bySupplier: Array<{ supplier: string; skus: string[] }> }
+  | { kind: "unsupported"; reason: string };
+
+export interface DiagnoseInput {
+  channel: ChannelDef;
+  ruleIndex: number;
+  issues: Issue[];                       // failures of this rule on main
+  catalogue: Map<number, ProductState>;
+  provenance: Map<string, Provenance>;
+  origins: Map<string, FieldOrigin>;     // keyed by fieldKey(productId, attributeKey, locale)
+  supplierOf: (productId: number) => string;
+}
+
+/** The product attribute a channel output field is rendered from. */
+export function sourceOf(channel: ChannelDef, outputField: string): { attributeKey: string; locale: string; transform: string } | null {
+  const m = channel.mappings.find((x) => x.outputField === outputField);
+  if (!m) return null;
+  return { attributeKey: m.attributeKey, locale: typeof m.params.locale === "string" ? m.params.locale : "", transform: m.transform };
+}
+
+/** Products behind a rule's failures: the product itself, or every product of the group (empty facet). */
+export function failingProducts(input: Pick<DiagnoseInput, "channel" | "ruleIndex" | "issues" | "catalogue">): ProductState[] {
+  const rule = input.channel.rules[input.ruleIndex];
+  const ids = new Set<number>();
+  for (const i of input.issues) {
+    if (i.productId !== null) { ids.add(i.productId); continue; }
+    const groupBy = String(rule.params.groupBy ?? "category");
+    for (const p of input.catalogue.values()) if (render(input.channel, p).fields[groupBy] === i.group) ids.add(p.id);
+  }
+  return [...ids].map((id) => input.catalogue.get(id)!).filter(Boolean).sort((a, b) => a.sku.localeCompare(b.sku));
+}
+
+const isEmpty = (v: Value) => v === null || v === "" || (Array.isArray(v) && v.length === 0);
+
+export function diagnose(input: DiagnoseInput): Diagnosis {
+  const { channel, ruleIndex, provenance, origins } = input;
+  const rule = channel.rules[ruleIndex];
+  if (!rule) return { kind: "unsupported", reason: "Unknown rule." };
+  if (rule.ruleType === "all_locales") return { kind: "unsupported", reason: "Missing translations are the translation agent's job (not built yet)." };
+  const src = sourceOf(channel, rule.field);
+  if (!src) return { kind: "unsupported", reason: `No product attribute feeds the channel field "${rule.field}".` };
+  const products = failingProducts(input);
+  if (products.length === 0) return { kind: "unsupported", reason: "Nothing is failing." };
+
+  // 1. Did one earlier pull request cause these failures? (blame on the source field)
+  const byPr = new Map<number, ProductState[]>();
+  for (const p of products) {
+    const o = origins.get(fieldKey(p.id, src.attributeKey, src.locale));
+    if (o?.prId) (byPr.get(o.prId) ?? byPr.set(o.prId, []).get(o.prId)!).push(p);
+  }
+  const top = [...byPr].sort((a, b) => b[1].length - a[1].length)[0];
+  if (top && top[1].length / products.length >= 0.8) {
+    const [prId, ps] = top;
+    // the value before that PR must have existed and passed the rule (otherwise reverting does not help)
+    const passedBefore = ps.every((p) => {
+      const o = origins.get(fieldKey(p.id, src.attributeKey, src.locale))!;
+      if (isEmpty(o.oldValue)) return false;
+      if (rule.ruleType === "not_empty_facet") return true;
+      const rec = render(channel, { ...p, fields: { ...p.fields, [feedKey(src.attributeKey, src.locale)]: o.oldValue } });
+      return checkRecord(rule, rec) === null;
+    });
+    if (passedBefore) {
+      const o0 = origins.get(fieldKey(ps[0].id, src.attributeKey, src.locale))!;
+      return {
+        kind: "introduced_by_pr", prId, prTitle: o0.prTitle ?? `PR #${prId}`, attributeKey: src.attributeKey, locale: src.locale,
+        products: ps.length, share: ps.length / products.length,
+        examples: ps.slice(0, 3).map((p) => ({ sku: p.sku, before: origins.get(fieldKey(p.id, src.attributeKey, src.locale))!.oldValue, now: p.fields[feedKey(src.attributeKey, src.locale)] ?? null })),
+      };
+    }
+  }
+
+  // 2. Text that is too long: the agent can rewrite it (never a manual fix by the team)
+  if (rule.ruleType === "max_length" && src.transform === "text") {
+    const key = feedKey(src.attributeKey, src.locale);
+    const targets: RewriteTarget[] = [], skippedManual: string[] = [];
+    for (const p of products) {
+      if (provenance.get(fieldKey(p.id, src.attributeKey, src.locale)) === "manual") { skippedManual.push(p.sku); continue; }
+      const num = (k: string) => (typeof p.fields[k] === "number" ? (p.fields[k] as number) : null);
+      targets.push({ productId: p.id, sku: p.sku, current: String(p.fields[key] ?? ""), facts: { weightKg: num("weight_kg"), packQty: num("pack_qty") } });
+    }
+    return { kind: "rewrite_text", attributeKey: src.attributeKey, locale: src.locale, max: Number(rule.params.max), targets, skippedManual };
+  }
+
+  // 3. A value is missing: only the source can provide it (an agent must not invent a GTIN)
+  if (rule.ruleType === "required" || (rule.ruleType === "range" && rule.params.min !== undefined)) {
+    const by = new Map<string, string[]>();
+    for (const p of products) (by.get(input.supplierOf(p.id)) ?? by.set(input.supplierOf(p.id), []).get(input.supplierOf(p.id))!).push(p.sku);
+    return { kind: "needs_source_data", attributeKey: src.attributeKey, locale: src.locale, bySupplier: [...by].map(([supplier, skus]) => ({ supplier, skus })).sort((a, b) => a.supplier.localeCompare(b.supplier)) };
+  }
+
+  return { kind: "unsupported", reason: `The Fix-it agent does not handle "${rule.ruleType}" rules yet.` };
+}
+
+// ---------- Checks on proposed rewrites ----------
+
+/** Numbers in a text, normalised ("2,5" and "2.5" → "2.5"). */
+export function numbersIn(text: string): string[] {
+  return [...text.matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => String(Number(m[0].replace(",", "."))));
+}
+
+/** Problems with one rewrite; empty when it is acceptable. */
+export function checkRewrite(target: RewriteTarget, rewritten: string, max: number): string[] {
+  const problems: string[] = [];
+  const text = rewritten.trim();
+  if (!text) return ["The rewrite is empty."];
+  if (text.length > max) problems.push(`${text.length} characters, the channel allows ${max}.`);
+  const minLen = Math.floor(Math.min(target.current.length, max) * 0.5);
+  if (text.length < minLen) problems.push(`Too short (${text.length} characters): keep at least ${minLen} so the description stays useful.`);
+  const orig = new Set(numbersIn(target.current));
+  const invented = [...new Set(numbersIn(text))].filter((n) => !orig.has(n));
+  if (invented.length) problems.push(`Adds numbers that are not in the original: ${invented.join(", ")}.`);
+  const has = new Set(numbersIn(text));
+  if (target.facts.weightKg !== null && orig.has(String(target.facts.weightKg)) && !has.has(String(target.facts.weightKg))) problems.push(`Drops the weight (${target.facts.weightKg} kg).`);
+  if (target.facts.packQty !== null && orig.has(String(target.facts.packQty)) && !has.has(String(target.facts.packQty))) problems.push(`Drops the pack quantity (${target.facts.packQty}).`);
+  return problems;
+}
+
+export interface RewriteCheck {
+  ok: boolean;
+  perProduct: Array<{ sku: string; length: number; problems: string[] }>;
+  missing: string[];                    // targets without a rewrite
+  unknown: string[];                    // SKUs that are not targets
+  impact: { newErrors: number; fixedErrors: number; listingsRejected: number; byChannel: Array<{ channel: string; newErrors: number; fixedErrors: number }> };
+  proposals: Proposal[];
+}
+
+/** Checks a set of rewrites: each one on its own, then all together through the impact preview. */
+export function checkRewrites(input: {
+  channels: ChannelDef[]; catalogue: Map<number, ProductState>; diagnosis: Extract<Diagnosis, { kind: "rewrite_text" }>;
+  rewrites: Array<{ sku: string; text: string }>; requireAll?: boolean;
+}): RewriteCheck {
+  const { diagnosis: d } = input;
+  const bySku = new Map(d.targets.map((t) => [t.sku, t]));
+  const perProduct: RewriteCheck["perProduct"] = [];
+  const unknown: string[] = [];
+  const proposals: Proposal[] = [];
+  const seen = new Set<string>();
+  for (const r of input.rewrites) {
+    const t = bySku.get(r.sku);
+    if (!t) { unknown.push(r.sku); continue; }
+    seen.add(r.sku);
+    const text = r.text.trim();
+    perProduct.push({ sku: r.sku, length: text.length, problems: checkRewrite(t, text, d.max) });
+    proposals.push({ productId: t.productId, attributeKey: d.attributeKey, locale: d.locale, baseValue: t.current, proposedValue: text });
+  }
+  const missing = input.requireAll === false ? [] : d.targets.filter((t) => !seen.has(t.sku)).map((t) => t.sku);
+  const im = computeImpact(input.channels, input.catalogue, proposals);
+  const byChannel = im.channels.map((c) => ({ channel: c.name, newErrors: c.newErrors.length, fixedErrors: c.fixedErrors.length }));
+  const impact = {
+    newErrors: byChannel.reduce((s, c) => s + c.newErrors, 0), fixedErrors: byChannel.reduce((s, c) => s + c.fixedErrors, 0),
+    listingsRejected: im.channels.reduce((s, c) => s + c.listingsRejected.length, 0), byChannel: byChannel.filter((c) => c.newErrors || c.fixedErrors),
+  };
+  const ok = proposals.length > 0 && unknown.length === 0 && missing.length === 0 && perProduct.every((p) => p.problems.length === 0) && impact.newErrors === 0;
+  return { ok, perProduct, missing, unknown, impact, proposals };
+}
+
+// ---------- Offline fallback (no API key): shorten by dropping trailing sentences ----------
+
+export function splitSentences(text: string): string[] {
+  return text.trim().split(/(?<=[.!?])\s+(?=[A-ZÀ-Ý])/).map((s) => s.trim()).filter(Boolean);
+}
+
+/**
+ * Drops sentences from the end until the text fits. Keeps the first sentence (the product name) and every
+ * sentence that carries a fact (the weight or pack quantity). Returns null when it cannot fit.
+ */
+export function shortenToFit(target: RewriteTarget, max: number): string | null {
+  const sentences = splitSentences(target.current);
+  const factNumbers = [target.facts.weightKg, target.facts.packQty].filter((x): x is number => x !== null).map(String);
+  const required = sentences.map((s, i) => i === 0 || numbersIn(s).some((n) => factNumbers.includes(n)));
+  const keep = sentences.map(() => true);
+  const text = () => sentences.filter((_, i) => keep[i]).join(" ");
+  for (let i = sentences.length - 1; i >= 0 && text().length > max; i--) if (!required[i]) keep[i] = false;
+  return text().length <= max ? text() : null;
+}
