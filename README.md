@@ -1,36 +1,84 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Catalogue Pull Requests
 
-## Getting Started
+**GitHub for product data.** Every catalogue change is a commit, reviewed as a pull request with a per-channel
+impact preview before it is published; supplier feeds are merged three ways so manual fixes survive; bisect finds
+the release behind a sales drop; blame traces a wrong value back to the commit that introduced it.
 
-First, run the development server:
+- 5-minute walkthrough: [docs/demo-script.md](docs/demo-script.md)
+- Planted demo incidents and their IDs: [docs/demo-data.md](docs/demo-data.md)
+
+## Run it
+
+Requirements: Node 20+ (tested on 24), Docker Desktop running.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
+npm run dev     # http://localhost:3000
+npm test        # 72 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+No `.env` is needed. Optional settings (see `.env.example`):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+| Variable | Default | Purpose |
+|---|---|---|
+| `DATABASE_URL` | `postgres://cpr:cpr@localhost:5433/cpr` | Postgres connection |
+| `LLM_API_KEY` | unset → **mock** | Anthropic API key. Without it, explanations come from templates and everything runs offline |
+| `LLM_MODEL` | `claude-opus-5-5` | Model for explanations |
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+`npm run db:seed` resets the database to the seeded state at any time (e.g. before a demo).
 
-## Learn More
+## Features
 
-To learn more about Next.js, take a look at the following resources:
+| Area | What it does | Where |
+|---|---|---|
+| Pull requests | Create from a CSV import, price rule, category remap or enum value rename; nothing is published until merged | `/pull-requests/new` |
+| Single product edit | Edit any field of one product (all languages) in a form; changed fields highlighted, warning if an open PR already changes the field; creates a `manual_edit` PR that goes through the same preview and merge. Merged edits count as manual fixes, so supplier merges protect them | product page → *Edit*, or `/pull-requests/new` |
+| Impact preview | Per channel: new/fixed errors, listings rejected or restored, filters that go empty; product-by-product diff with channel output before → after; merge, reject, or merge without the breaking products | `/pull-requests/[id]` |
+| Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`src/lib/fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
+| Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged | `/supplier-feeds` |
+| Revert | Every merged PR has *Revert*: opens a new PR restoring the values from before the merge, with its own impact preview. Fields changed again since are left alone (listed in the PR description); an already-open revert is reused | `/pull-requests/[id]` (merged) |
+| Bisect | Change-point detection + difference-in-differences ranking of releases + git-bisect view; one-click revert PR for the culprit | `/bisect` |
+| Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
+| Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
+| Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
+| Channels | Mappings and rules per channel, with current failures on main | `/channels` |
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+## How it works
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+- **Data model.** `commits` + `changes` store every change at field level (product × attribute × locale). `field_state`
+  is the materialised main branch and is written only by `writeCommit` (`src/lib/commits/write.ts`); replaying all
+  commits rebuilds it exactly (`tests/replay.db.test.ts`). `locale` is `''` for non-localised fields so it can be
+  part of primary keys.
+- **Core logic is pure and tested** (`src/lib/`): channel render/validate (`channels/engine.ts`), impact preview
+  (`pr/impact.ts`), PR generators, CSV parsing and single-product edit validation (`pr/generators.ts`), three-way merge (`merge/threeWay.ts`), revert (`pr/revert.ts`), fuzzer (`fuzz.ts`), bisect
+  (`bisect.ts`), blame (`blame.ts`), commit replay (`commits/replay.ts`). The UI and server actions stay thin.
+- **LLM** (`src/lib/llm.ts`, `src/lib/explain.ts`) only explains: PR summaries, conflicts and bisect results. It gets
+  compact structured facts (never the catalogue), returns schema-validated JSON, and falls back to template text on
+  any error, refusal or invalid output. It never decides a merge or changes data.
+- **Seed** (`scripts/seed.ts`, generators in `src/lib/seed/`) is deterministic: 500 products, 41 historical commits
+  over 90 days, 3 suppliers × 2 feed versions, 135k daily sales rows, five planted incidents.
 
-## Deploy on Vercel
+## Scripts
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+| Script | What it does |
+|---|---|
+| `npm run setup` | `db:up` + `db:migrate` + `db:seed` |
+| `npm run db:seed` | wipe and reseed all tables |
+| `npm run db:generate` | generate a SQL migration from `src/db/schema.ts` (drizzle-kit) |
+| `npm run db:down` | stop Postgres (data stays in the `cpr-pgdata` volume) |
+| `npm run typecheck` / `npm run lint` / `npm test` / `npm run build` | checks |
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`npm test` runs Vitest through `scripts/test.mjs`, which normalises the Windows drive letter: Vitest 5 fails every
+suite when the working directory starts with a lowercase drive letter (as some editors open it).
+
+## Known limitations (MVP)
+
+- No authentication: the "Acting as" switcher sets the author of PRs and merges.
+- Sales revenue in the seed uses each product's onboarding price.
+- Bisect attributes a drop to releases; causes outside the catalogue (stock-outs, competitors) are not modelled.
+  The rank metric is scored as visibility (1/rank; delisted = 0).
+- Blame finds copies of a value in other text fields by pattern matching (numbers in either decimal format, longer
+  strings verbatim); a reworded copy is not detected.
+- A PR is refused at merge if main changed any of its fields since it was opened (re-create it); there is no rebase.
+- An unknown product URL shows the not-found page with HTTP 200 (a side effect of streaming the page).

@@ -1,0 +1,83 @@
+# Demo script (5 minutes)
+
+Covers all five planted incidents ([demo-data.md](demo-data.md)). Start from a fresh database so the PR numbers match:
+
+```bash
+npm run setup && npm run dev   # http://localhost:3000, acting as "Anna, PIM manager"
+```
+
+PR numbers below assume this order on a fresh seed (the seeded history is PRs #1–#41).
+
+---
+
+**Tip:** every incident page has a red/green *Without … / With …* box at the top. Read it out: it is the
+one-sentence value of each step.
+
+## 0:00 — The idea (20 s)
+
+Open **Catalogue**. *"Every value here comes from a commit, like code. Changes don't go live directly: they come in
+as pull requests, and we see what they break in every channel before publishing."* Click any SKU to show the field
+sources (supplier / manual / rule / import) and the last commit per field.
+
+## 0:20 — Incident 2: a harmless-looking rename empties shop filters (50 s)
+
+1. **Pull requests → New pull request → Value rename**: attribute *Colour*, rename `Schwarz` → `schwarz` → *Create*.
+2. PR **#42** opens with the impact preview (computed in a few ms):
+   - **B2B shop: 3 filters empty** (Tonerkartuschen, Hängeregistratur, Thermotransferbänder: every product there is black);
+   - **Marketplace: +107 errors**, because `schwarz` is not an allowed colour value.
+3. **Products changed** tab → filter *New errors in B2B shop* → open *Channel output before → after* on a product:
+   the `facet_colour` value disappears.
+4. Click **Reject**. *"Caught before publishing."*
+
+## 1:10 — Incident 3: a price rule that breaks ads (40 s)
+
+1. **New pull request → Price rule**: category `Packaging > Shipping Boxes`, *List price*, *Percent*, `-12` → *Create*.
+2. PR **#43**: **Shopping ads: 18 listings rejected**, because the price would drop below the minimum advertised price. The Impact tab lists all 18.
+3. *(Optional, +20 s)* **Stress test** tab: *"And tomorrow?"* If suppliers raise the minimum advertised price by 5%,
+   **3 more** ads break; by 10%, **8**; a 10% promotion on top, **11**. Without this change: **0**. The fuzzer ran
+   880 edge-case variants (long names, missing GTIN, new sub-category, ...) in milliseconds.
+4. Click **Leave out 18 breaking products and merge the rest**: 22 products get the discount, one commit, one release.
+
+## 1:50 — Incident 1: supplier feed vs the team's manual fixes (60 s)
+
+1. **Supplier feeds**: supplier A v2 shows *93 clean updates · 25 conflicts · 5 new SKUs · 3 SKUs missing* and
+   **"a naive import would overwrite 25 manual fixes"**.
+2. **Open merge pull request** → PR **#44**, **Conflicts** tab: base (previous feed) / supplier (new feed) / ours,
+   who made our edit, and a plain-language explanation per conflict.
+3. **Bulk resolve**: for `name@de`, `description@de` and `material`, *always keep ours* (only where ours is a manual
+   fix) → badge **manual fixes overwritten = 0**.
+4. **Approve & merge** (merge anyway: the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
+   which is worth a follow-up with the supplier). The 3 missing SKUs are flagged, never deleted.
+
+## 2:50 — Incident 4: why did paper revenue drop 30%? (60 s)
+
+1. **Bisect** with the defaults (Revenue · Marketplace · `Office > Paper` · 2026-10-12 → 2026-12-01) → **Run bisect**.
+2. Change point **2026-11-04**, drop **−33%**; 9 candidate releases on the chart.
+3. **Likely cause: PR #28** "Merge copy paper into new 'Printer Paper' category" (high confidence, explains ~100% of
+   the drop): the new category is not in the marketplace taxonomy, so 40 listings were removed. The ranked list
+   shows the harmless releases explaining ~0%, and the git-bisect view finds #28 in **4 steps**.
+4. **Create revert PR for #28** → PR **#45**: impact shows **40 listings restored**. (Merge or leave open.)
+
+## 3:50 — Incident 5: where did "2.5 kg" come from? (50 s)
+
+1. **Catalogue** → search `VTA-1003` → *Channel outputs → PDF catalogue*: weight `2.5` (the pack weighs 0.25 kg).
+2. Click the value → **Blame**: PDF `weight_kg` → attribute `weight_kg` → **commit #12 "ERP weight sync"**
+   (day 30, `erp-weights-2026-10-02.csv`) is the first commit with the wrong value.
+3. *Copied into other fields*: `description@en` and `description@fr` were written later by commit **#17**
+   (translation agency) and repeat "2.5 kg"; the German description still says 0,25 kg.
+4. Click *history* for the full field timeline.
+5. *(Optional, +30 s)* **Fix it**: product page → **✎ Edit** → Weight `0.25`, then in the *en* and *fr* tabs change
+   "2.5 kg" to "0.25 kg" in the description → **Create pull request** (3 fields, one PR) → merge. One reviewed
+   change fixes the source and every copy blame found. (Every merged PR also has **↩ Revert**, but reverting #12
+   would undo all 29 weights it synced, and not the copies #17 made.)
+
+## 4:40 — Metrics (20 s)
+
+**Metrics**: channel errors and listing rejections introduced by releases, manual fixes overwritten by imports
+(**0** for the supplier merge), time to find the cause (bisect run in ~200 ms, 4 steps), and bad changes caught before
+publishing (#42 rejected, #43 merged without its breaking products, #44 kept the team's fixes).
+
+---
+
+**With an LLM key** (`LLM_API_KEY` in `.env`), the summary, conflict and bisect boxes are written by the model
+(shown as "🤖 claude-opus-5-5"); without one, a template writes them and the demo is identical and offline.

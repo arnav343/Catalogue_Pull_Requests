@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { connection } from "next/server";
+import { listPullRequests } from "@/lib/pr/service";
+import { Badge, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { KindBadge, StatusBadge } from "./badges";
+
+type SP = Promise<Record<string, string | string[] | undefined>>;
+const STATUSES = ["open", "merged", "rejected", "all"] as const;
+
+export default async function PullRequestsPage({ searchParams }: { searchParams: SP }) {
+  await connection();
+  const sp = await searchParams;
+  const status = (STATUSES as readonly string[]).includes(String(sp.status)) ? (sp.status as (typeof STATUSES)[number]) : "open";
+  const { rows, counts } = await listPullRequests(status);
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+
+  return (
+    <div>
+      <PageHeader title="Pull requests" subtitle="Every bulk change is reviewed here, with a per-channel impact preview, before it is published."
+        actions={<Link href="/pull-requests/new" className="rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37]">New pull request</Link>} />
+      <div className="overflow-hidden rounded-md border border-border">
+        <div className="flex gap-4 border-b border-border bg-subtle px-4 py-2.5">
+          {STATUSES.map((st) => (
+            <Link key={st} href={`/pull-requests?status=${st}`} className={st === status ? "font-semibold" : "text-muted hover:text-fg"}>
+              {st[0].toUpperCase() + st.slice(1)} <span className="ml-0.5 rounded-full bg-[#eaeef2] px-1.5 text-xs">{st === "all" ? total : counts[st] ?? 0}</span>
+            </Link>
+          ))}
+        </div>
+        {rows.length === 0 ? (
+          <div className="p-4"><EmptyState title={`No ${status === "all" ? "" : status + " "}pull requests`}>
+            {status === "open" ? <Link href="/pull-requests/new" className="link">Create one from a CSV import, price rule, category remap or value rename</Link> : null}
+          </EmptyState></div>
+        ) : rows.map((r) => (
+          <div key={r.id} className="flex items-start gap-3 border-t border-border px-4 py-2.5 first:border-t-0 hover:bg-subtle">
+            <StatusBadge status={r.status} />
+            <div className="min-w-0 flex-1">
+              <Link href={`/pull-requests/${r.id}`} className="font-semibold hover:text-accent">{r.title}</Link>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+                #{r.id} by {r.created_by} · {fmtDate(r.created_at)} <KindBadge kind={r.kind} />
+                {r.conflicts > 0 && <Badge tone="attention">{r.conflicts} conflicts</Badge>}
+                {r.impact_summary && r.impact_summary.newErrors > 0 && <Badge tone="danger">{r.impact_summary.newErrors} new errors</Badge>}
+                {r.impact_summary && r.impact_summary.excludedChanges > 0 && <Badge>{r.impact_summary.excludedChanges} changes left out</Badge>}
+              </div>
+            </div>
+            <div className="text-right text-xs text-muted">{r.products} products<br />{r.fields} fields</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

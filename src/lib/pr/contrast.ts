@@ -1,0 +1,61 @@
+// "Without us vs with us" (pure): what a change would have done if published as-is, next to what review did.
+import type { ImpactSummary } from "@/db/schema";
+
+export interface ContrastSide { headline: string; lines: string[] }
+export interface Contrast { without: ContrastSide; withUs: ContrastSide; tool?: string }
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Non-zero damage numbers of an impact summary, as short lines. */
+export function damageLines(s: Pick<ImpactSummary, "newErrors" | "listingsRejected" | "facetsEmptied">): string[] {
+  return [
+    s.newErrors ? plural(s.newErrors, "new channel error") : "",
+    s.listingsRejected ? plural(s.listingsRejected, "listing rejected", "listings rejected") : "",
+    s.facetsEmptied ? plural(s.facetsEmptied, "shop filter emptied", "shop filters emptied") : "",
+  ].filter(Boolean);
+}
+
+export interface PrContrastInput {
+  status: "open" | "merged" | "rejected";
+  kind: string;
+  /** Products the PR changes (to tell whether "merge the rest" leaves anything). */
+  products: number;
+  /** Impact of every row as proposed, with no review: the "plain publish" / "plain import". */
+  full: ImpactSummary;
+  /** Stored summary of what was actually merged (merged PRs only). */
+  actual: ImpactSummary | null;
+  /** Supplier feeds: rows where the supplier and the team disagree, how many are still open, how many took theirs. */
+  conflicts: number;
+  unresolved: number;
+  tookTheirs: number;
+}
+
+/** Returns null when there is nothing to contrast (no damage avoided, or merged exactly as proposed). */
+export function prContrast(i: PrContrastInput): Contrast | null {
+  const harm = damageLines(i.full);
+
+  if (i.kind === "supplier_feed") {
+    // only the team edits: channel errors from new SKUs happen either way, so they are no fair contrast
+    if (i.conflicts === 0) return null;
+    const tool = "three-way merge";
+    const without = { headline: "Plain import: take every supplier value", lines: [plural(i.conflicts, "team edit overwritten", "team edits overwritten") + " without anyone noticing"] };
+    const headline = "Only real conflicts, decided by you";
+    if (i.status === "merged") {
+      return { tool, without, withUs: { headline, lines: [plural(i.tookTheirs, "team edit overwritten", "team edits overwritten") + (i.tookTheirs ? " (chosen in review)" : ""), `${i.conflicts - i.tookTheirs} kept`] } };
+    }
+    if (i.status === "rejected") return { tool, without, withUs: { headline, lines: ["import rejected: 0 team edits overwritten"] } };
+    return { tool, without, withUs: { headline, lines: [`${plural(i.conflicts, "conflict")} shown side by side`, i.unresolved ? `${i.unresolved} still need a decision` : "all decided", "nothing is overwritten unless you choose \"take theirs\""] } };
+  }
+
+  if (harm.length === 0) return null;
+  const without = { headline: "Published straight away", lines: harm };
+  if (i.status === "open") {
+    return { without, withUs: { headline: "Caught before publishing", lines: ["nothing is live until someone merges", i.full.breakingProducts && i.full.breakingProducts < i.products ? `you can leave out the ${plural(i.full.breakingProducts, "breaking product")} and merge the rest` : "", "or reject it"].filter(Boolean) } };
+  }
+  if (i.status === "rejected") return { without, withUs: { headline: "Rejected in review", lines: ["0 errors reached any channel"] } };
+  // merged: only a contrast if review changed what shipped
+  const a = i.actual;
+  if (!a || a.excludedChanges === 0) return null;
+  const shipped = damageLines(a);
+  return { without, withUs: { headline: "Merged without the breaking products", lines: [shipped.length ? `shipped: ${shipped.join(", ")}` : "0 new channel errors shipped", `${plural(a.excludedChanges, "change")} held back`] } };
+}

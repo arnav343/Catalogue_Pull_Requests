@@ -1,0 +1,20 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: cpr-postgres
+    environment:
+      POSTGRES_USER: cpr
+      POSTGRES_PASSWORD: cpr
+      POSTGRES_DB: cpr
+    ports:
+      - "5433:5432"
+    volumes:
+      - cpr-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cpr -d cpr"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  cpr-pgdata:

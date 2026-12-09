@@ -1,0 +1,383 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { connection } from "next/server";
+import { loadPr, prImpact, revertsOf, rowToProposal, type PrRow } from "@/lib/pr/service";
+import { computeImpact, drilldown, type Impact } from "@/lib/pr/impact";
+import { prContrast } from "@/lib/pr/contrast";
+import { fuzz, type FuzzReport } from "@/lib/fuzz";
+import { prFacts, summarizeImpact } from "@/lib/pr/summary";
+import { explainPr } from "@/lib/explain";
+import type { ChannelDef, Issue } from "@/lib/channels/engine";
+import { formatValue, valuesEqual } from "@/lib/values";
+import { Badge, Box, CommitLink, Contrast, EmptyState, fmtDate } from "@/components/ui";
+import { KindBadge, StatusBadge } from "../badges";
+import { mergePr, rejectPr, revertPr } from "../actions";
+import { ConflictsTab } from "./conflicts";
+
+type SP = Promise<Record<string, string | string[] | undefined>>;
+const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
+const PER_PAGE = 25;
+
+const CHANNEL_ICON: Record<string, string> = { marketplace: "🛒", b2b_shop: "🏬", ads: "📣", pdf_catalogue: "📄", translations: "🌐" };
+
+export default async function PrPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
+  await connection();
+  const id = Number((await params).id);
+  const sp = await searchParams;
+  const [data, preview, reverts] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id)]);
+  if (!data || !preview) notFound();
+  const { pr, rows } = data;
+  const { impact, channels, catalogue } = preview;
+  const conflicts = rows.filter((r) => r.conflict);
+  const tab = one(sp.tab) || (conflicts.length && pr.status === "open" ? "conflicts" : "impact");
+  const error = one(sp.error), notice = one(sp.notice);
+  const products = new Set(rows.map((r) => r.productId)).size;
+  const facts = prFacts({ title: pr.title, kind: pr.kind, rows: rows.filter((r) => !r.excluded).map(rowToProposal), impact });
+  const explanation = await explainPr(facts);
+  const nameOf = (pid: number) => formatValue(catalogue.products.get(pid)?.fields["name@de"] ?? null);
+  const unresolved = conflicts.filter((r) => !r.resolution).length;
+  const manualFixesOverwritten = rows.filter((r) => !r.excluded && r.conflict && r.resolution === "take_theirs").length;
+  // "without review": every row exactly as proposed, nothing left out, no conflict decisions
+  const asProposed = rows.map((r) => ({ productId: r.productId, attributeKey: r.attributeKey, locale: r.locale, baseValue: r.baseValue as never, proposedValue: r.proposedValue as never }))
+    .filter((p) => !valuesEqual(p.baseValue, p.proposedValue));
+  const contrast = prContrast({
+    status: pr.status, kind: pr.kind, products, full: summarizeImpact(computeImpact(channels, catalogue.products, asProposed)), actual: pr.impactSummary,
+    conflicts: conflicts.length, unresolved, tookTheirs: manualFixesOverwritten,
+  });
+
+  // stress test: edge-case variants of the changed products, with and without this PR (pure, a few ms)
+  const stress = fuzz({ channels, before: impact.before, after: impact.after, productIds: [...new Set(rows.filter((r) => !r.excluded).map((r) => r.productId))] });
+  const fragileCount = stress.scenarios.filter((x) => x.verdict === "fragile").length;
+  const tabs = [
+    ...(conflicts.length ? [{ key: "conflicts", label: `Conflicts`, count: unresolved ? `${unresolved} open` : `${conflicts.length} resolved` }] : []),
+    { key: "impact", label: "Impact", count: String(impact.breakingProductIds.length ? `${impact.breakingProductIds.length} breaking` : "ok") },
+    { key: "files", label: "Products changed", count: String(products) },
+    { key: "stress", label: "Stress test", count: fragileCount ? `${fragileCount} edge case${fragileCount === 1 ? "" : "s"}` : "ok" },
+  ];
+
+  return (
+    <div>
+      <p className="mb-2 text-muted"><Link href="/pull-requests" className="link">Pull requests</Link> / #{pr.id}</p>
+      <h1 className="text-2xl">{pr.title} <span className="font-light text-muted">#{pr.id}</span></h1>
+      <div className="mt-2 flex flex-wrap items-center gap-2 border-b border-border pb-3 text-muted">
+        <StatusBadge status={pr.status} /><KindBadge kind={pr.kind} />
+        <span><b className="text-fg">{pr.createdBy}</b> opened {fmtDate(pr.createdAt)}</span>
+        <span>· {products} products · {rows.length} fields</span>
+        {pr.mergeCommitId && <span>· merged as <CommitLink id={pr.mergeCommitId} /> {fmtDate(pr.mergedAt)}</span>}
+        {reverts.map((r) => <Badge key={r.id} tone={r.status === "merged" ? "danger" : "attention"}>{r.status === "merged" ? "reverted by" : "revert open:"} <Link href={`/pull-requests/${r.id}`} className="ml-1 underline">#{r.id}</Link></Badge>)}
+        {pr.revertOfPrId && <Badge tone="attention">reverts <Link href={`/pull-requests/${pr.revertOfPrId}`} className="ml-1 underline">#{pr.revertOfPrId}</Link></Badge>}
+        {pr.kind === "supplier_feed" && <Badge tone={manualFixesOverwritten ? "danger" : "success"}>manual fixes overwritten = {manualFixesOverwritten}</Badge>}
+      </div>
+      {pr.description && <p className="mt-3 whitespace-pre-wrap rounded-md border border-border bg-subtle px-4 py-2">{pr.description}</p>}
+      {notice && <div className="mt-3 rounded-md border border-[#54aeff66] bg-[#ddf4ff] px-4 py-2">{notice}</div>}
+      {error && <div className="mt-3 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+
+      <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_320px]">
+        <div className="min-w-0 space-y-4">
+          {contrast && <Contrast without={contrast.without} withUs={contrast.withUs} tool={contrast.tool} />}
+          <ImpactCards impact={impact} channels={channels} />
+          <Box title={<span>🤖 Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "template (no LLM key set)"}</span></span>}>
+            <div className="space-y-2 p-4">
+              <p>{explanation.summary}</p>
+              {explanation.risks.length > 0 && <ul className="list-disc pl-5 text-danger">{explanation.risks.map((r) => <li key={r}>{r}</li>)}</ul>}
+            </div>
+          </Box>
+        </div>
+        <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} unresolved={unresolved} ms={impact.ms} />
+      </div>
+
+      <div className="mt-6 flex gap-1 border-b border-border">
+        {tabs.map((t) => (
+          <Link key={t.key} href={`/pull-requests/${pr.id}?tab=${t.key}`}
+            className={`-mb-px rounded-t-md border px-3 py-1.5 ${t.key === tab ? "border-border border-b-canvas bg-canvas font-semibold" : "border-transparent text-muted hover:text-fg"}`}>
+            {t.label} <span className="ml-1 rounded-full bg-[#eaeef2] px-1.5 text-xs font-normal">{t.count}</span>
+          </Link>
+        ))}
+      </div>
+      <div className="mt-4">
+        {tab === "conflicts" && <ConflictsTab pr={pr} rows={conflicts} page={Math.max(1, Number(one(sp.cpage)) || 1)} />}
+        {tab === "stress" && <StressTest report={stress} />}
+        {tab === "impact" && <ImpactDetails impact={impact} channels={channels} prId={pr.id} />}
+        {tab === "files" && <FilesChanged prId={pr.id} rows={rows} impact={impact} channels={channels} nameOf={nameOf}
+          filter={{ attr: one(sp.attr), channel: one(sp.channel), breaking: one(sp.breaking) === "1", page: Number(one(sp.page)) || 1 }} />}
+      </div>
+    </div>
+  );
+}
+
+function Delta({ n, good, label }: { n: number; good?: boolean; label: string }) {
+  if (!n) return <span className="text-xs text-muted">0 {label}</span>;
+  return <Badge tone={good ? "success" : "danger"}>{good ? "−" : "+"}{n} {label}</Badge>;
+}
+
+function ImpactCards({ impact, channels }: { impact: Impact; channels: ChannelDef[] }) {
+  return (
+    <Box title={<span>Impact per channel <span className="text-xs font-normal text-muted">computed before publishing, {impact.affectedProductIds.length} products, {Math.round(impact.ms)} ms</span></span>}>
+      <div className="grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        {impact.channels.map((c) => {
+          const bad = c.newErrors.length > 0;
+          return (
+            <div key={c.key} className={`bg-canvas p-3 ${bad ? "shadow-[inset_0_3px_0_#cf222e]" : "shadow-[inset_0_3px_0_#1a7f37]"}`}>
+              <div className="font-semibold">{CHANNEL_ICON[c.key]} {channels.find((x) => x.key === c.key)?.name}</div>
+              <div className="mt-2 flex flex-wrap gap-1">
+                <Delta n={c.newErrors.length} label="errors" />
+                {c.fixedErrors.length > 0 && <Delta n={c.fixedErrors.length} good label="errors fixed" />}
+                {c.listingsRejected.length > 0 && <Badge tone="danger">{c.listingsRejected.length} listings rejected</Badge>}
+                {c.listingsRestored.length > 0 && <Badge tone="success">{c.listingsRestored.length} listings restored</Badge>}
+                {c.newListings.length > 0 && <Badge tone="accent">{c.newListings.length} new listings</Badge>}
+                {c.facetsEmptied.length > 0 && <Badge tone="danger">{c.facetsEmptied.length} filters empty</Badge>}
+                {c.newWarnings.length > 0 && <Badge tone="attention">+{c.newWarnings.length} warnings</Badge>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Box>
+  );
+}
+
+function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved, ms }: {
+  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; unresolved: number; ms: number;
+}) {
+  if (status === "merged") {
+    return (
+      <Box title="Status">
+        <div className="flex flex-col gap-2 p-4">
+          <p className="text-muted">This pull request is merged{mergedRevert ? <> and was reverted by <Link className="link" href={`/pull-requests/${mergedRevert}`}>#{mergedRevert}</Link></> : null}.</p>
+          {openRevert ? (
+            <Link href={`/pull-requests/${openRevert}`} className="rounded-md border border-border bg-subtle px-3 py-1.5 text-center font-medium hover:bg-[#eaeef2]">View open revert #{openRevert}</Link>
+          ) : (
+            <form action={revertPr}><input type="hidden" name="id" value={prId} />
+              <button className="w-full rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">↩ Revert</button>
+            </form>
+          )}
+          <p className="text-xs text-muted">Revert opens a new pull request that restores the values from before this merge, with its own impact preview. Fields changed again since are left alone.</p>
+        </div>
+      </Box>
+    );
+  }
+  if (status !== "open") {
+    return <Box title="Status"><p className="p-4 text-muted">This pull request is {status}.</p></Box>;
+  }
+  const blocked = unresolved > 0;
+  return (
+    <Box title="Review">
+      <div className="flex flex-col gap-2 p-4">
+        {blocked && <p className="text-attention">Resolve {unresolved} conflict{unresolved === 1 ? "" : "s"} before merging.</p>}
+        <form action={mergePr}><input type="hidden" name="id" value={prId} />
+          <button disabled={blocked} className={`w-full rounded-md px-3 py-1.5 font-medium text-white ${breaking ? "bg-[#cf222e] hover:bg-[#a40e26]" : "bg-[#1f883d] hover:bg-[#1a7f37]"} disabled:opacity-50`}>
+            {breaking ? `Merge anyway (${breaking} breaking)` : "Approve & merge"}
+          </button>
+        </form>
+        {breaking > 0 && (
+          <form action={mergePr}><input type="hidden" name="id" value={prId} /><input type="hidden" name="mode" value="exclude_breaking" />
+            <button disabled={blocked} className="w-full rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37] disabled:opacity-50">
+              Leave out {breaking} breaking product{breaking === 1 ? "" : "s"} and merge the rest
+            </button>
+          </form>
+        )}
+        <form action={rejectPr}><input type="hidden" name="id" value={prId} />
+          <button className="w-full rounded-md border border-border bg-subtle px-3 py-1.5 font-medium text-danger hover:bg-del-bg">Reject</button>
+        </form>
+        <p className="text-xs text-muted">Merging creates one commit and one release (published now). Preview took {Math.round(ms)} ms.</p>
+      </div>
+    </Box>
+  );
+}
+
+function IssueList({ issues, label, tone }: { issues: Issue[]; label: string; tone: "danger" | "success" }) {
+  if (!issues.length) return null;
+  const byRule = new Map<string, Issue[]>();
+  for (const i of issues) (byRule.get(i.message.replace(/"[^"]*"/, "…")) ?? byRule.set(i.message.replace(/"[^"]*"/, "…"), []).get(i.message.replace(/"[^"]*"/, "…"))!).push(i);
+  return (
+    <div>
+      <div className={`text-xs font-semibold uppercase ${tone === "danger" ? "text-danger" : "text-success"}`}>{label}</div>
+      <ul className="mt-1 space-y-1">
+        {[...byRule.values()].slice(0, 8).map((group) => (
+          <li key={group[0].message}>
+            {group.length > 1 ? `${group.length}× ` : ""}{group[0].message}
+            {group[0].sku && <span className="text-xs text-muted"> — {group.slice(0, 6).map((i) => i.sku).join(", ")}{group.length > 6 ? "…" : ""}</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function ImpactDetails({ impact, channels, prId }: { impact: Impact; channels: ChannelDef[]; prId: number }) {
+  const any = impact.channels.some((c) => c.newErrors.length || c.fixedErrors.length || c.newWarnings.length);
+  if (!any) return <EmptyState title="No channel changes its errors">Every channel validates the same before and after this pull request.</EmptyState>;
+  return (
+    <div className="space-y-3">
+      {impact.channels.filter((c) => c.newErrors.length || c.fixedErrors.length || c.newWarnings.length).map((c) => (
+        <Box key={c.key} title={<span>{CHANNEL_ICON[c.key]} {channels.find((x) => x.key === c.key)?.name} <Link className="link ml-2 text-xs font-normal" href={`/pull-requests/${prId}?tab=files&channel=${c.key}`}>show products</Link></span>}>
+          <div className="space-y-3 p-4">
+            <IssueList issues={c.newErrors} label="New errors" tone="danger" />
+            <IssueList issues={c.newWarnings} label="New warnings" tone="danger" />
+            <IssueList issues={c.fixedErrors} label="Fixed" tone="success" />
+          </div>
+        </Box>
+      ))}
+    </div>
+  );
+}
+
+function FilesChanged({ prId, rows, impact, channels, nameOf, filter }: {
+  prId: number; rows: PrRow[]; impact: Impact; channels: ChannelDef[]; nameOf: (id: number) => string;
+  filter: { attr: string; channel: string; breaking: boolean; page: number };
+}) {
+  const breaking = new Set(impact.breakingProductIds);
+  const newIssueProducts = (key: string) => new Set(impact.channels.find((c) => c.key === key)?.newErrors.map((i) => i.productId).filter((x): x is number => x !== null)
+    .concat(impact.channels.find((c) => c.key === key)?.facetsEmptied.length ? impact.breakingProductIds : []));
+  const channelSet = filter.channel ? newIssueProducts(filter.channel) : null;
+  const attrs = [...new Set(rows.map((r) => r.attributeKey))].sort();
+
+  const byProduct = new Map<number, PrRow[]>();
+  for (const r of rows) {
+    if (filter.attr && r.attributeKey !== filter.attr) continue;
+    (byProduct.get(r.productId) ?? byProduct.set(r.productId, []).get(r.productId)!).push(r);
+  }
+  let ids = [...byProduct.keys()];
+  if (filter.breaking) ids = ids.filter((pid) => breaking.has(pid));
+  if (channelSet) ids = ids.filter((pid) => channelSet.has(pid));
+  const pages = Math.max(1, Math.ceil(ids.length / PER_PAGE));
+  const page = Math.min(filter.page, pages);
+  const shown = ids.slice((page - 1) * PER_PAGE, page * PER_PAGE);
+  const q = (over: Record<string, string>) => `/pull-requests/${prId}?${new URLSearchParams({ tab: "files", attr: filter.attr, channel: filter.channel, breaking: filter.breaking ? "1" : "", ...over })}`;
+
+  return (
+    <div>
+      <form className="mb-3 flex flex-wrap items-center gap-2" action={`/pull-requests/${prId}`}>
+        <input type="hidden" name="tab" value="files" />
+        <select name="channel" defaultValue={filter.channel} className="rounded-md border border-border px-2 py-1">
+          <option value="">Any channel impact</option>
+          {channels.map((c) => <option key={c.key} value={c.key}>New errors in {c.name}</option>)}
+        </select>
+        <select name="attr" defaultValue={filter.attr} className="rounded-md border border-border px-2 py-1">
+          <option value="">All attributes</option>
+          {attrs.map((a) => <option key={a} value={a}>{a}</option>)}
+        </select>
+        <label className="flex items-center gap-1"><input type="checkbox" name="breaking" value="1" defaultChecked={filter.breaking} /> Only breaking</label>
+        <button className="rounded-md border border-border bg-subtle px-3 py-1 font-medium">Filter</button>
+        <span className="ml-auto text-muted">{ids.length} products</span>
+      </form>
+      {shown.length === 0 ? <EmptyState title="No products match these filters" /> : (
+        <div className="space-y-3">
+          {shown.map((pid) => {
+            const changes = byProduct.get(pid)!;
+            const pi = impact.productIssues.get(pid);
+            const newIssues = (pi?.after ?? []).filter((a) => !(pi?.before ?? []).some((b) => b.message === a.message && b.channel === a.channel));
+            return (
+              <div key={pid} className="overflow-hidden rounded-md border border-border">
+                <div className="flex flex-wrap items-center gap-2 border-b border-border bg-subtle px-3 py-1.5">
+                  <Link href={`/catalogue/${changes[0].sku}`} className="link font-mono">{changes[0].sku}</Link>
+                  <span className="truncate">{nameOf(pid)}</span>
+                  {breaking.has(pid) && <Badge tone="danger">breaking</Badge>}
+                  {changes.some((c) => c.excluded) && <Badge>left out of merge</Badge>}
+                  {[...new Set(newIssues.map((i) => i.channel))].map((ch) => <Badge key={ch} tone="danger">{CHANNEL_ICON[ch]} {ch}</Badge>)}
+                </div>
+                <table className="w-full font-mono text-[13px]">
+                  <tbody>
+                    {changes.map((c) => (
+                      <tr key={c.id} className={`border-t border-border first:border-t-0 ${c.excluded ? "opacity-50" : ""}`}>
+                        <td className="w-56 px-3 py-1 font-sans text-muted">{c.attributeKey}{c.locale && `@${c.locale}`}{c.conflict && <span className="ml-1 text-attention">conflict</span>}</td>
+                        <td className="bg-del-bg px-3 py-1 break-all">− {formatValue(c.baseValue)}</td>
+                        <td className="bg-add-bg px-3 py-1 break-all">+ {formatValue(c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <details className="border-t border-border">
+                  <summary className="cursor-pointer px-3 py-1.5 text-xs text-muted hover:text-fg">Channel output before → after{newIssues.length ? ` · ${newIssues.length} new issue${newIssues.length === 1 ? "" : "s"}` : ""}</summary>
+                  <div className="grid gap-2 p-3 lg:grid-cols-2">
+                    {drilldown(channels, impact, pid).map((d) => {
+                      const fields = Object.keys(d.after.fields);
+                      const iss = newIssues.filter((i) => i.channel === d.key);
+                      return (
+                        <div key={d.key} className={`rounded border ${iss.length ? "border-[#ff8182]" : "border-border"}`}>
+                          <div className="bg-subtle px-2 py-1 text-xs font-semibold">{CHANNEL_ICON[d.key]} {d.name}</div>
+                          <table className="w-full text-xs"><tbody>
+                            {fields.map((f) => {
+                              const changed = !valuesEqual(d.before.fields[f], d.after.fields[f]);
+                              const bad = iss.some((i) => i.field === f);
+                              return (
+                                <tr key={f} className={bad ? "bg-del-bg" : changed ? "bg-[#fff8c5]" : ""}>
+                                  <td className="w-28 px-2 py-0.5 text-muted">{f}</td>
+                                  <td className="px-2 py-0.5 font-mono break-all">{changed ? <><s className="text-muted">{formatValue(d.before.fields[f])}</s> → </> : null}{formatValue(d.after.fields[f])}</td>
+                                </tr>
+                              );
+                            })}
+                          </tbody></table>
+                          {iss.map((i) => <div key={i.message} className="border-t border-border px-2 py-1 text-xs text-danger">⚠ {i.message}</div>)}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </details>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {pages > 1 && (
+        <div className="mt-4 flex items-center justify-center gap-3">
+          {page > 1 ? <Link className="link" href={q({ page: String(page - 1) })}>← Previous</Link> : <span className="text-muted">← Previous</span>}
+          <span className="text-muted">Page {page} of {pages}</span>
+          {page < pages ? <Link className="link" href={q({ page: String(page + 1) })}>Next →</Link> : <span className="text-muted">Next →</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StressTest({ report }: { report: FuzzReport }) {
+  const fragile = report.scenarios.filter((x) => x.verdict === "fragile");
+  const risk = report.scenarios.filter((x) => x.verdict === "risk");
+  const pass = report.scenarios.filter((x) => x.verdict === "pass");
+  return (
+    <div className="space-y-4">
+      <p className="text-muted">
+        What breaks with <b className="text-fg">tomorrow&apos;s data</b>? Realistic edge cases of the {report.sampled === report.totalProducts ? report.sampled : `${report.sampled} (of ${report.totalProducts}, sampled)`} changed
+        products, run through every channel with and without this pull request. Products this change already breaks are left out (see Impact).
+        {" "}{report.variants} variants in {Math.round(report.ms)} ms.
+      </p>
+
+      {fragile.length ? (
+        <Box title={<span className="text-danger">⚠ Made fragile by this change</span>}>
+          <ul>{fragile.map((sc) => (
+            <li key={sc.id} className="border-t border-border px-4 py-3 first:border-t-0">
+              <div className="font-semibold">{sc.label} <span className="font-normal text-muted">· {sc.why}</span></div>
+              {sc.findings.filter((f) => f.withPr > f.withoutPr).map((f) => (
+                <div key={`${f.channel}${f.ruleIndex}`} className="mt-1">
+                  {f.channelName}: <b className="text-danger">{f.withPr} more product{f.withPr === 1 ? "" : "s"}</b> would break “{f.rule}”
+                  <span className="text-muted"> ({f.withoutPr} without this change) · e.g. <Link className="link font-mono" href={`/catalogue/${f.exampleSku}`}>{f.exampleSku}</Link></span>
+                </div>
+              ))}
+            </li>
+          ))}</ul>
+        </Box>
+      ) : (
+        <div className="rounded-md border border-[#4ac26b66] bg-[#dafbe1] px-4 py-3 text-success">✓ No edge case breaks more products with this change than without it.</div>
+      )}
+
+      {risk.length > 0 && (
+        <Box title={<span>Channel requirements <span className="text-xs font-normal text-muted">these edge cases break products with or without this change</span></span>}>
+          <table className="w-full text-left">
+            <thead className="bg-subtle text-xs text-muted"><tr>{["Edge case", "Rejected by", "Products"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr></thead>
+            <tbody>{risk.flatMap((sc) => sc.findings.map((f, i) => (
+              <tr key={`${sc.id}${f.channel}${f.ruleIndex}`} className="border-t border-border">
+                <td className="px-3 py-1.5">{i === 0 ? sc.label : ""}</td>
+                <td className="px-3 py-1.5">{f.channelName}: {f.rule}</td>
+                <td className="px-3 py-1.5 text-muted">{f.withPr} of {sc.applied}</td>
+              </tr>
+            )))}</tbody>
+          </table>
+        </Box>
+      )}
+
+      {pass.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 text-xs"><span className="text-muted">Passed:</span>{pass.map((sc) => <Badge key={sc.id} tone="success">✓ {sc.label}</Badge>)}</div>
+      )}
+    </div>
+  );
+}

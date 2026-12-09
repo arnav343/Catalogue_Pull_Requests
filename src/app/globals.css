@@ -1,26 +1,28 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+/* GitHub-inspired light palette */
+@theme {
+  --color-canvas: #ffffff;
+  --color-subtle: #f6f8fa;
+  --color-border: #d0d7de;
+  --color-fg: #1f2328;
+  --color-muted: #59636e;
+  --color-accent: #0969da;
+  --color-success: #1a7f37;
+  --color-danger: #cf222e;
+  --color-attention: #9a6700;
+  --color-add-bg: #dafbe1;
+  --color-del-bg: #ffebe9;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  font-size: 14px;
 }
+
+a.link { color: var(--color-accent); }
+a.link:hover { text-decoration: underline; }

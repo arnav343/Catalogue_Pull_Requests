@@ -1,0 +1,43 @@
+import { connection } from "next/server";
+import { evaluate } from "@/lib/channels/engine";
+import { loadCatalogue, loadChannels } from "@/lib/pr/service";
+import { Badge, Box, PageHeader } from "@/components/ui";
+
+export default async function ChannelsPage() {
+  await connection();
+  const [channels, catalogue] = await Promise.all([loadChannels(), loadCatalogue()]);
+  const products = [...catalogue.products.values()].filter((p) => Object.keys(p.fields).length > 0);
+
+  return (
+    <div>
+      <PageHeader title="Channels" subtitle="How product fields map to each sales channel, the rules each channel enforces, and how the current main branch scores." />
+      <div className="space-y-4">
+        {channels.map((c) => {
+          const { issues } = evaluate(c, products);
+          return (
+            <Box key={c.key} title={<span>{c.name} <code className="ml-1 text-xs font-normal text-muted">{c.key}</code></span>}>
+              <div className="grid gap-px bg-border lg:grid-cols-2">
+                <div className="bg-canvas p-3">
+                  <div className="mb-1 text-xs font-semibold uppercase text-muted">Mappings</div>
+                  <table className="w-full text-[13px]"><tbody>{c.mappings.map((m) => (
+                    <tr key={m.outputField}><td className="py-0.5 pr-2 font-mono">{m.outputField}</td><td className="py-0.5 text-muted">← {m.attributeKey}{typeof m.params.locale === "string" ? `@${m.params.locale}` : ""} <span className="text-xs">({m.transform}{m.params.map ? `, ${Object.keys(m.params.map as object).length} values` : ""})</span></td></tr>
+                  ))}</tbody></table>
+                </div>
+                <div className="bg-canvas p-3">
+                  <div className="mb-1 text-xs font-semibold uppercase text-muted">Rules · current failures on main</div>
+                  <table className="w-full text-[13px]"><tbody>{c.rules.map((r, i) => {
+                    const n = issues.filter((x) => x.ruleIndex === i).length;
+                    return (
+                      <tr key={i}><td className="py-0.5 pr-2">{r.description}</td>
+                        <td className="py-0.5 text-right">{n ? <Badge tone={r.severity === "error" ? "danger" : "attention"}>{n}</Badge> : <Badge tone="success">0</Badge>}</td></tr>
+                    );
+                  })}</tbody></table>
+                </div>
+              </div>
+            </Box>
+          );
+        })}
+      </div>
+    </div>
+  );
+}

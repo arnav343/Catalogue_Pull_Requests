@@ -1,0 +1,232 @@
+// Database side of pull requests: load catalogue/channels, create, preview, merge, reject.
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { db, type Executor } from "@/db/client";
+import * as s from "@/db/schema";
+import { writeCommit } from "../commits/write";
+import type { ChannelDef, ProductState } from "../channels/engine";
+import type { AttributeDef } from "../seed/catalogue";
+import { feedKey, fieldKey, normalizeValue, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
+import { computeImpact, type Impact, type Proposal } from "./impact";
+import { revertProposals } from "./revert";
+import { countManualOverwrites, summarizeImpact } from "./summary";
+
+export type PrKind = (typeof s.prKind.enumValues)[number];
+
+export class PrError extends Error {}
+
+export async function loadChannels(ex: Executor = db): Promise<ChannelDef[]> {
+  const chans = await ex.select().from(s.channels).orderBy(asc(s.channels.id));
+  const maps = await ex.select().from(s.channelMappings).orderBy(asc(s.channelMappings.id));
+  const rules = await ex.select().from(s.channelRules).orderBy(asc(s.channelRules.id));
+  return chans.map((c) => ({
+    key: c.key, name: c.name,
+    mappings: maps.filter((m) => m.channelId === c.id).map((m) => ({ attributeKey: m.attributeKey, outputField: m.outputField, transform: m.transform, params: m.params })),
+    rules: rules.filter((r) => r.channelId === c.id).map((r) => ({ ruleType: r.ruleType, field: r.field, params: r.params, severity: r.severity, description: r.description })),
+  }));
+}
+
+export async function loadAttributes(ex: Executor = db): Promise<AttributeDef[]> {
+  const rows = await ex.select().from(s.attributes);
+  return rows.map((a) => ({ key: a.key, label: a.label, type: a.type, unit: a.unit ?? undefined, translatable: a.translatable, options: a.options ?? undefined }));
+}
+
+export interface Catalogue {
+  products: Map<number, ProductState>;
+  provenance: Map<string, Provenance>;
+}
+
+export async function loadCatalogue(ex: Executor = db): Promise<Catalogue> {
+  const prods = await ex.select({ id: s.products.id, sku: s.products.sku }).from(s.products);
+  const products = new Map<number, ProductState>(prods.map((p) => [p.id, { id: p.id, sku: p.sku, fields: {} }]));
+  const provenance = new Map<string, Provenance>();
+  const rows = await ex.select({ productId: s.fieldState.productId, attributeKey: s.fieldState.attributeKey, locale: s.fieldState.locale, value: s.fieldState.value, provenance: s.fieldState.provenance }).from(s.fieldState);
+  for (const r of rows) {
+    const p = products.get(r.productId);
+    if (p) p.fields[feedKey(r.attributeKey, r.locale)] = normalizeValue(r.value);
+    provenance.set(fieldKey(r.productId, r.attributeKey, r.locale), r.provenance);
+  }
+  return { products, provenance };
+}
+
+export async function headCommitId(ex: Executor = db): Promise<number | null> {
+  const [h] = await ex.select({ id: s.commits.id }).from(s.commits).orderBy(desc(s.commits.id)).limit(1);
+  return h?.id ?? null;
+}
+
+/** Commit author type for a merged PR of this kind (drives field provenance). */
+export function prAuthorType(kind: PrKind): AuthorType {
+  switch (kind) {
+    case "price_rule": return "rule";
+    case "supplier_feed": return "supplier";
+    case "bulk_import": return "import";
+    case "manual_edit": return "user"; // → provenance "manual": the supplier merge protects it
+    default: return "user";
+  }
+}
+
+export interface NewPrRow extends Proposal { conflict?: boolean; feedBaseValue?: Value }
+
+export async function createPullRequest(input: {
+  title: string; description?: string; kind: PrKind; createdBy: string; rows: NewPrRow[]; supplierFeedId?: number; revertOfPrId?: number;
+}, ex?: Executor): Promise<number> {
+  if (input.rows.length === 0) throw new PrError("Nothing to change: every proposed value equals the current value.");
+  const run = async (tx: Executor) => {
+    const [pr] = await tx.insert(s.pullRequests).values({
+      title: input.title, description: input.description || null, kind: input.kind, status: "open", baseCommitId: await headCommitId(tx),
+      createdBy: input.createdBy, createdAt: new Date(), supplierFeedId: input.supplierFeedId ?? null, revertOfPrId: input.revertOfPrId ?? null,
+    }).returning({ id: s.pullRequests.id });
+    for (let i = 0; i < input.rows.length; i += 2000) {
+      await tx.insert(s.prChanges).values(input.rows.slice(i, i + 2000).map((r) => ({
+        prId: pr.id, productId: r.productId, attributeKey: r.attributeKey, locale: r.locale,
+        baseValue: r.baseValue, proposedValue: r.proposedValue, conflict: !!r.conflict, feedBaseValue: r.feedBaseValue ?? null,
+      })));
+    }
+    return pr.id;
+  };
+  return ex ? run(ex) : db.transaction(run);
+}
+
+export type PrRow = typeof s.prChanges.$inferSelect & { sku: string };
+
+export async function loadPr(id: number, ex: Executor = db) {
+  const [pr] = await ex.select().from(s.pullRequests).where(eq(s.pullRequests.id, id));
+  if (!pr) return null;
+  const rows = await ex.select({ c: s.prChanges, sku: s.products.sku }).from(s.prChanges)
+    .innerJoin(s.products, eq(s.products.id, s.prChanges.productId))
+    .where(eq(s.prChanges.prId, id)).orderBy(asc(s.products.sku), asc(s.prChanges.attributeKey), asc(s.prChanges.locale));
+  return { pr, rows: rows.map((r) => ({ ...r.c, sku: r.sku })) as PrRow[] };
+}
+
+/** The value a PR row would write: resolution first (supplier merges), otherwise the proposed value. */
+export function effectiveValue(r: Pick<PrRow, "resolution" | "customValue" | "baseValue" | "proposedValue">): Value {
+  if (r.resolution === "take_ours") return normalizeValue(r.baseValue);
+  if (r.resolution === "custom") return normalizeValue(r.customValue);
+  return normalizeValue(r.proposedValue);
+}
+
+export const rowToProposal = (r: PrRow): Proposal & { sku: string } => ({
+  productId: r.productId, attributeKey: r.attributeKey, locale: r.locale, sku: r.sku,
+  baseValue: normalizeValue(r.baseValue), proposedValue: effectiveValue(r),
+});
+
+/** Impact preview for a PR (rows marked excluded are left out). */
+export async function prImpact(id: number, ex: Executor = db): Promise<{ impact: Impact; channels: ChannelDef[]; catalogue: Catalogue } | null> {
+  const data = await loadPr(id, ex);
+  if (!data) return null;
+  const [channels, catalogue] = await Promise.all([loadChannels(ex), loadCatalogue(ex)]);
+  const proposals = data.rows.filter((r) => !r.excluded).map(rowToProposal).filter((p) => !valuesEqual(p.baseValue, p.proposedValue));
+  return { impact: computeImpact(channels, catalogue.products, proposals), channels, catalogue };
+}
+
+/** Merges a PR: one commit, one release. Optionally leaves out every product that breaks a channel. */
+export async function mergePullRequest(id: number, opts: { mergedBy: string; excludeBreaking?: boolean }): Promise<{ commitId: number; applied: number; excluded: number }> {
+  return db.transaction(async (tx) => {
+    const data = await loadPr(id, tx);
+    if (!data) throw new PrError(`PR #${id} not found.`);
+    const { pr, rows } = data;
+    if (pr.status !== "open") throw new PrError(`PR #${id} is ${pr.status}.`);
+    const unresolved = rows.filter((r) => r.conflict && !r.resolution).length;
+    if (unresolved) throw new PrError(`${unresolved} conflict${unresolved === 1 ? "" : "s"} still need a decision.`);
+
+    const [channels, catalogue] = await Promise.all([loadChannels(tx), loadCatalogue(tx)]);
+    const stale = rows.filter((r) => !r.excluded && !valuesEqual(catalogue.products.get(r.productId)?.fields[feedKey(r.attributeKey, r.locale)] ?? null, r.baseValue));
+    if (stale.length) throw new PrError(`Main changed since this PR was opened (${stale.length} field${stale.length === 1 ? "" : "s"}, e.g. ${stale[0].sku} ${stale[0].attributeKey}). Re-create the PR.`);
+
+    let candidates = rows.filter((r) => !r.excluded && r.resolution !== "take_ours");
+    const excludedIds = new Set<number>(rows.filter((r) => r.resolution === "take_ours").map((r) => r.id));
+    if (opts.excludeBreaking) {
+      const impact = computeImpact(channels, catalogue.products, candidates.map(rowToProposal));
+      const breaking = new Set(impact.breakingProductIds);
+      for (const r of candidates) if (breaking.has(r.productId)) excludedIds.add(r.id);
+      candidates = candidates.filter((r) => !breaking.has(r.productId));
+    }
+    const applied = candidates.map(rowToProposal).filter((p) => !valuesEqual(p.baseValue, p.proposedValue));
+    if (applied.length === 0) throw new PrError("Nothing left to merge after leaving out the breaking products.");
+
+    const authorType = prAuthorType(pr.kind);
+    const impact = computeImpact(channels, catalogue.products, applied);
+    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, manualOverwritten: countManualOverwrites(applied, catalogue.provenance, authorType) });
+
+    const now = new Date();
+    const written = await writeCommit(tx, {
+      author: opts.mergedBy, authorType, message: `${pr.title} (PR #${pr.id})`, sourceRef: `PR #${pr.id}`, createdAt: now, publishedAt: now,
+      changes: applied.map(({ productId, attributeKey, locale, proposedValue }) => ({ productId, attributeKey, locale, newValue: proposedValue })),
+    });
+    if (excludedIds.size) await tx.update(s.prChanges).set({ excluded: true }).where(inArray(s.prChanges.id, [...excludedIds]));
+    await tx.insert(s.releases).values({ prId: pr.id, publishedAt: now });
+    await tx.update(s.pullRequests).set({ status: "merged", mergedAt: now, mergeCommitId: written.commitId, impactSummary: summary }).where(eq(s.pullRequests.id, pr.id));
+    return { commitId: written.commitId, applied: written.changes.length, excluded: excludedIds.size };
+  });
+}
+
+export async function rejectPullRequest(id: number): Promise<void> {
+  const data = await prImpact(id);
+  if (!data) throw new PrError(`PR #${id} not found.`);
+  const summary = summarizeImpact(data.impact);
+  const res = await db.update(s.pullRequests).set({ status: "rejected", impactSummary: summary })
+    .where(and(eq(s.pullRequests.id, id), eq(s.pullRequests.status, "open"))).returning({ id: s.pullRequests.id });
+  if (!res.length) throw new PrError(`PR #${id} is not open.`);
+}
+
+export async function listPullRequests(status: "open" | "merged" | "rejected" | "all") {
+  const rows = await db.execute<{
+    id: number; title: string; kind: PrKind; status: string; created_by: string; created_at: string; merged_at: string | null;
+    products: number; fields: number; conflicts: number; impact_summary: s.ImpactSummary | null;
+  }>(sql`
+    select pr.id, pr.title, pr.kind, pr.status, pr.created_by, pr.created_at, pr.merged_at, pr.impact_summary,
+      count(distinct c.product_id)::int as products, count(c.id)::int as fields, count(c.id) filter (where c.conflict)::int as conflicts
+    from pull_requests pr left join pr_changes c on c.pr_id = pr.id
+    where (${status} = 'all' or pr.status::text = ${status})
+    group by pr.id order by pr.id desc`);
+  const counts = await db.execute<{ status: string; n: number }>(sql`select status::text, count(*)::int as n from pull_requests group by status`);
+  return { rows: [...rows], counts: Object.fromEntries(counts.map((c) => [c.status, c.n])) as Record<string, number> };
+}
+
+export function fieldOf(p: ProductState | undefined, attributeKey: string, locale = ""): Value {
+  return p?.fields[feedKey(attributeKey, locale)] ?? null;
+}
+
+/** Open PRs that already change fields of this product: feed key → PR ids (for the edit form's warning). */
+export async function openPrsTouchingProduct(productId: number, ex: Executor = db): Promise<Record<string, number[]>> {
+  const rows = await ex.selectDistinct({ prId: s.prChanges.prId, attributeKey: s.prChanges.attributeKey, locale: s.prChanges.locale })
+    .from(s.prChanges).innerJoin(s.pullRequests, eq(s.pullRequests.id, s.prChanges.prId))
+    .where(and(eq(s.prChanges.productId, productId), eq(s.pullRequests.status, "open"), eq(s.prChanges.excluded, false)))
+    .orderBy(asc(s.prChanges.prId));
+  const out: Record<string, number[]> = {};
+  for (const r of rows) (out[feedKey(r.attributeKey, r.locale)] ??= []).push(r.prId);
+  return out;
+}
+
+/**
+ * Opens a PR that restores every field a merged PR changed to its value from before the merge.
+ * Fields changed again since are skipped (never overwrite newer work). If an open revert already exists, returns it.
+ */
+export async function createRevertPr(prId: number, createdBy: string): Promise<{ id: number; skipped: number; existing: boolean }> {
+  const [pr] = await db.select().from(s.pullRequests).where(eq(s.pullRequests.id, prId));
+  if (!pr || pr.status !== "merged" || !pr.mergeCommitId) throw new PrError(`PR #${prId} is not merged, so there is nothing to revert.`);
+  const [open] = await db.select({ id: s.pullRequests.id }).from(s.pullRequests)
+    .where(and(eq(s.pullRequests.revertOfPrId, prId), eq(s.pullRequests.status, "open")));
+  if (open) return { id: open.id, skipped: 0, existing: true };
+  const changes = await db.select().from(s.changes).where(eq(s.changes.commitId, pr.mergeCommitId));
+  const { products } = await loadCatalogue();
+  const plan = revertProposals(changes, products);
+  if (plan.proposals.length === 0) {
+    const [done] = await db.select({ id: s.pullRequests.id }).from(s.pullRequests)
+      .where(and(eq(s.pullRequests.revertOfPrId, prId), eq(s.pullRequests.status, "merged"))).orderBy(desc(s.pullRequests.id)).limit(1);
+    if (done) throw new PrError(`PR #${prId} was already reverted by #${done.id}.`);
+    throw new PrError(plan.skipped.length
+      ? `Nothing to revert: all ${plan.skipped.length} fields PR #${prId} changed have been changed again since.`
+      : `Nothing to revert: PR #${prId} changed no fields.`);
+  }
+  const id = await createPullRequest({
+    title: `Revert "${pr.title}"`, kind: pr.kind, createdBy, rows: plan.proposals, revertOfPrId: pr.id,
+    description: plan.skipped.length ? `${plan.skipped.length} field${plan.skipped.length === 1 ? " was" : "s were"} left out because ${plan.skipped.length === 1 ? "it was" : "they were"} changed again after #${prId} was merged.` : undefined,
+  });
+  return { id, skipped: plan.skipped.length, existing: false };
+}
+
+/** PRs that revert this one (open or merged), newest first. */
+export async function revertsOf(prId: number, ex: Executor = db) {
+  return ex.select({ id: s.pullRequests.id, status: s.pullRequests.status }).from(s.pullRequests)
+    .where(eq(s.pullRequests.revertOfPrId, prId)).orderBy(desc(s.pullRequests.id));
+}

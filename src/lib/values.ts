@@ -1,0 +1,45 @@
+// Field values as stored in jsonb.
+export type Value = string | number | boolean | null | string[];
+
+/** '' means "not localised" (see schema.ts). */
+export const NO_LOCALE = "";
+
+export type AuthorType = "user" | "supplier" | "rule" | "import";
+export type Provenance = "supplier" | "manual" | "rule" | "import";
+
+/** A user's edit is a manual fix; every other author type keeps its own name. */
+export function provenanceOf(authorType: AuthorType): Provenance {
+  return authorType === "user" ? "manual" : authorType;
+}
+
+export function fieldKey(productId: number, attributeKey: string, locale: string = NO_LOCALE): string {
+  return `${productId}|${attributeKey}|${locale}`;
+}
+
+/** Feed rows and display use "attribute@locale" keys, e.g. "name@de"; non-localised fields have no suffix. */
+export function feedKey(attributeKey: string, locale: string = NO_LOCALE): string {
+  return locale ? `${attributeKey}@${locale}` : attributeKey;
+}
+
+export function parseFeedKey(key: string): { attributeKey: string; locale: string } {
+  const at = key.indexOf("@");
+  return at < 0 ? { attributeKey: key, locale: NO_LOCALE } : { attributeKey: key.slice(0, at), locale: key.slice(at + 1) };
+}
+
+export function normalizeValue(v: unknown): Value {
+  if (v === undefined || v === null) return null;
+  if (typeof v === "string" || typeof v === "number" || typeof v === "boolean") return v;
+  if (Array.isArray(v)) return v.map(String);
+  throw new Error(`Unsupported field value: ${JSON.stringify(v)}`);
+}
+
+export function valuesEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(normalizeValue(a)) === JSON.stringify(normalizeValue(b));
+}
+
+export function formatValue(v: unknown): string {
+  const n = normalizeValue(v);
+  if (n === null) return "—";
+  if (Array.isArray(n)) return n.join(", ");
+  return String(n);
+}
