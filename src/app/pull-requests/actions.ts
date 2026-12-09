@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { categoryRemap, csvImport, generateManualEditPr, priceRule, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
 import { createPullRequest, createRevertPr, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, type NewPrRow } from "@/lib/pr/service";
 import { USER_COOKIE, userName } from "@/lib/users";
+import { acceptSuggestions, suggestResolutions } from "@/lib/merge/copilotService";
 
 async function currentUser() {
   return userName((await cookies()).get(USER_COOKIE)?.value);
@@ -201,4 +202,31 @@ export async function createFeedPr(form: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(`/pull-requests/${id}`);
+}
+
+// ---- Merge copilot: suggestions are stored on the conflict rows; a person accepts them ----
+
+export async function suggestPr(form: FormData) {
+  const prId = Number(form.get("prId"));
+  await assertOpen(prId);
+  await suggestResolutions(prId, await currentUser());
+  revalidatePath("/", "layout");
+  redirect(`/pull-requests/${prId}?tab=conflicts`);
+}
+
+export async function acceptSuggestion(form: FormData) {
+  const prId = Number(form.get("prId")), rowId = Number(form.get("rowId")), page = Number(form.get("page")) || 1;
+  await assertOpen(prId);
+  await acceptSuggestions(prId, { rowId });
+  revalidatePath("/", "layout");
+  redirect(`/pull-requests/${prId}?tab=conflicts&cpage=${page}`);
+}
+
+export async function acceptAllSuggestions(form: FormData) {
+  const prId = Number(form.get("prId"));
+  const min = str(form, "min") === "high" ? "high" : "low";
+  await assertOpen(prId);
+  const n = await acceptSuggestions(prId, { minConfidence: min });
+  revalidatePath("/", "layout");
+  redirect(`/pull-requests/${prId}?tab=conflicts&notice=${encodeURIComponent(`Accepted ${n} suggestion${n === 1 ? "" : "s"}. Review them below; you can still change any of them before merging.`)}`);
 }

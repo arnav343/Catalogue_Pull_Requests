@@ -17,7 +17,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000
-npm test        # 84 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 94 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -44,6 +44,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
 | Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
 | Product images | Every product has a main photo (`image_url`, a normal versioned field): thumbnails in the catalogue, PR diffs and supplier conflicts show old vs new picture, the edit form previews a new URL | catalogue, product page, PRs |
+| Merge copilot (AI) | On a supplier-feed PR's conflicts tab, **🤖 Suggest resolutions** proposes a resolution per conflict: keep ours when the supplier only changed formatting, a merged text that keeps the team's wording and adds the supplier's new facts (checked: no invented numbers, the team's numbers kept, channel limits, impact preview), and decisions learned from earlier feeds (memory). Never suggests overwriting a manual fix; nothing is applied until a person accepts | supplier-feed PR → *Conflicts* |
 | Fix-it agent (AI) | On `/channels`, **🤖 Fix with agent** next to a failing rule. The agent diagnoses it: text it can rewrite (it proposes, our checks verify length, kept facts and the impact preview, and only then can it open a PR), failures caused by an earlier PR (blame → recommends a revert), or data only the supplier has (drafts a request, never invents values). It never changes the team's manual fixes and cannot merge. Every step is logged | `/channels`, `/agents` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |

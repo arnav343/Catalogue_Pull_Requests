@@ -6,7 +6,10 @@ import type { PrRow } from "@/lib/pr/service";
 import { explainConflict } from "@/lib/explain";
 import { formatValue } from "@/lib/values";
 import { Badge, Box, EmptyState, ProvenanceBadge, ValueView } from "@/components/ui";
-import { bulkResolve, resolveConflict } from "../actions";
+import { acceptAllSuggestions, acceptSuggestion, bulkResolve, resolveConflict, suggestPr } from "../actions";
+import { latestCopilotRun } from "@/lib/merge/copilotService";
+import type { Suggestion } from "@/lib/merge/copilot";
+import { AgentButton } from "@/app/agents/AgentButton";
 
 const PER_PAGE = 10;
 
@@ -33,6 +36,9 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
     });
   }));
 
+  const run = await latestCopilotRun(pr.id);
+  const pending = rows.filter((r) => !r.resolution && r.suggestion);
+  const pendingHigh = pending.filter((r) => (r.suggestion as Suggestion).confidence === "high").length;
   const resolved = rows.filter((r) => r.resolution).length;
   const theirs = rows.filter((r) => r.resolution === "take_theirs").length;
   return (
@@ -42,6 +48,23 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
         <Badge tone={theirs ? "danger" : "success"}>manual fixes overwritten = {theirs}</Badge>
         <span className="text-muted">Each conflict is a field the supplier changed after the team edited it. Nothing is overwritten unless you choose the supplier&apos;s value.</span>
       </div>
+
+      {open && (
+        <Box title={<span>🤖 Merge copilot <span className="text-xs font-normal text-muted">suggests a resolution per conflict from your earlier decisions and a text analysis; nothing is applied until you accept</span></span>}>
+          <div className="flex flex-wrap items-center gap-2 p-3">
+            <form action={suggestPr}><input type="hidden" name="prId" value={pr.id} /><AgentButton label={run ? "🤖 Suggest again" : "🤖 Suggest resolutions"} /></form>
+            {pendingHigh > 0 && (
+              <form action={acceptAllSuggestions}><input type="hidden" name="prId" value={pr.id} /><input type="hidden" name="min" value="high" />
+                <button className="rounded-md bg-[#1f883d] px-3 py-1 text-sm font-medium text-white hover:bg-[#1a7f37]">Accept {pendingHigh} high-confidence suggestion{pendingHigh === 1 ? "" : "s"}</button></form>
+            )}
+            {pending.length > pendingHigh && (
+              <form action={acceptAllSuggestions}><input type="hidden" name="prId" value={pr.id} /><input type="hidden" name="min" value="low" />
+                <button className="rounded-md border border-border bg-canvas px-3 py-1 text-sm font-medium hover:bg-subtle">Accept all {pending.length}</button></form>
+            )}
+            {run && <span className="text-xs text-muted">{run.summary} <Link href={`/agents/${run.id}`} className="link">run #{run.id}</Link></span>}
+          </div>
+        </Box>
+      )}
 
       {open && (
         <Box title="Bulk resolve">
@@ -86,6 +109,7 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
               <span className="text-xs text-muted">🤖 {e.source === "llm" ? e.model : "template"}:</span> {e.summary}
               {e.risks.map((x) => <div key={x} className="text-attention">⚠ {x}</div>)}
             </div>
+            {r.suggestion && <SuggestionRow s={r.suggestion as Suggestion} resolved={!!r.resolution} open={open} rowId={r.id} prId={pr.id} page={page} />}
             {open && (
               <form action={resolveConflict} className="flex flex-wrap items-center gap-2 border-t border-border bg-subtle px-3 py-2">
                 <input type="hidden" name="rowId" value={r.id} /><input type="hidden" name="prId" value={pr.id} /><input type="hidden" name="page" value={page} />
@@ -104,6 +128,43 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
           {page > 1 ? <Link className="link" href={`/pull-requests/${pr.id}?tab=conflicts&cpage=${page - 1}`}>← Previous</Link> : <span className="text-muted">← Previous</span>}
           <span className="text-muted">Page {page} of {pages}</span>
           {page < pages ? <Link className="link" href={`/pull-requests/${pr.id}?tab=conflicts&cpage=${page + 1}`}>Next →</Link> : <span className="text-muted">Next →</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function SuggestionRow({ s, resolved, open, rowId, prId, page }: { s: Suggestion; resolved: boolean; open: boolean; rowId: number; prId: number; page: number }) {
+  const label = s.resolution === "custom" ? "Merge both" : s.resolution === "take_ours" ? "Keep ours" : "Take supplier";
+  const text = s.customValue ?? "";
+  // highlight what the merge adds from the supplier
+  const parts: Array<{ t: string; add: boolean }> = [];
+  let rest = text;
+  for (const a of s.added ?? []) {
+    const i = rest.indexOf(a);
+    if (i < 0) continue;
+    if (i > 0) parts.push({ t: rest.slice(0, i), add: false });
+    parts.push({ t: a, add: true });
+    rest = rest.slice(i + a.length);
+  }
+  if (rest) parts.push({ t: rest, add: false });
+  return (
+    <div className="border-t border-border bg-[#f6f8fa] px-3 py-2 text-[13px]">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">🤖 Copilot suggests:</span>
+        <Badge tone={s.resolution === "take_theirs" ? "danger" : "success"}>{label}</Badge>
+        <Badge tone={s.confidence === "high" ? "success" : "attention"}>{s.confidence} confidence</Badge>
+        <span className="text-xs text-muted">{s.source === "memory" ? "learned from your earlier decisions" : s.source === "ai" ? "AI merge, checked" : "analysis"}</span>
+        {open && !resolved && (
+          <form action={acceptSuggestion} className="ml-auto"><input type="hidden" name="prId" value={prId} /><input type="hidden" name="rowId" value={rowId} /><input type="hidden" name="page" value={page} />
+            <button className="rounded-md border border-border bg-canvas px-3 py-0.5 font-medium text-success hover:bg-add-bg">Accept</button></form>
+        )}
+      </div>
+      <div className="mt-1 text-muted">{s.reason}</div>
+      {s.resolution === "custom" && (
+        <div className="mt-1 rounded border border-[#4ac26b66] bg-canvas p-2 font-mono text-[13px]">
+          <div className="mb-1 font-sans text-xs font-semibold text-muted">✨ Merged text <span className="font-normal">(green = added from the supplier)</span></div>
+          {parts.map((p, i) => p.add ? <mark key={i} className="rounded bg-add-bg px-0.5">{p.t}</mark> : <span key={i}>{p.t}</span>)}
         </div>
       )}
     </div>

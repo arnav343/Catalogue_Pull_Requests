@@ -111,6 +111,7 @@ export const prChanges = pgTable("pr_changes", {
   customValue: jsonb("custom_value"),
   feedBaseValue: jsonb("feed_base_value"), // supplier merge: value in the previous feed version
   excluded: boolean("excluded").notNull().default(false), // left out of the merge (breaking product or "keep ours")
+  suggestion: jsonb("suggestion").$type<import("@/lib/merge/copilot").Suggestion | null>(), // merge copilot: suggested resolution (a person accepts it)
 }, (t) => [index("pr_changes_pr_idx").on(t.prId)]);
 
 /** One run of an AI agent: what triggered it, every step (tool calls and checks), and the outcome. */

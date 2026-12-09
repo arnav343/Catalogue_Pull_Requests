@@ -26,10 +26,11 @@ export default async function AgentRunPage({ params }: { params: Promise<{ id: s
         actions={<RunStatus status={run.status} prId={run.prId} />}
       />
 
-      <div className={`mb-4 rounded-md border px-4 py-3 ${run.status === "opened_pr" ? "border-[#4ac26b66] bg-[#dafbe1]" : run.status === "failed" ? "border-[#ff818266] bg-[#ffebe9]" : "border-[#54aeff66] bg-[#ddf4ff]"}`}>
+      <div className={`mb-4 rounded-md border px-4 py-3 ${run.status === "opened_pr" || run.status === "suggested" ? "border-[#4ac26b66] bg-[#dafbe1]" : run.status === "failed" ? "border-[#ff818266] bg-[#ffebe9]" : "border-[#54aeff66] bg-[#ddf4ff]"}`}>
         <div className="font-semibold">Outcome</div>
         <p className="mt-1">{run.summary}</p>
         <div className="mt-2 flex flex-wrap gap-2">
+          {run.agent === "merge" && typeof run.trigger.prId === "number" && <Link href={`/pull-requests/${run.trigger.prId}?tab=conflicts`} className="rounded-md bg-[#1f883d] px-3 py-1 text-sm font-medium text-white hover:bg-[#1a7f37]">Review the suggestions on PR #{run.trigger.prId} →</Link>}
           {run.prId && <Link href={`/pull-requests/${run.prId}`} className="rounded-md bg-[#1f883d] px-3 py-1 text-sm font-medium text-white hover:bg-[#1a7f37]">Review PR #{run.prId} →</Link>}
           {revertId && (
             <form action={revertPr}><input type="hidden" name="id" value={revertId} />

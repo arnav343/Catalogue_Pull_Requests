@@ -86,6 +86,12 @@ Do this **after** the five incidents, so the PR numbers above stay the same.
    GTINs and drafts a request to the supplier. On *Category must map to the marketplace taxonomy* it traces the
    40 failures to **PR #28** by blame and offers the revert.
 
+5. *(Optional, instead of step 3 of incident 1)* On the supplier A PR's **Conflicts** tab press **🤖 Suggest
+   resolutions**: 25 suggestions, 18 high confidence. Names: "the supplier only changed capitals, keep ours".
+   Descriptions: a **✨ merged text** keeps Lena's tip *and* adds the supplier's "New formula 2027." Materials: keep
+   ours, ask the supplier. **Accept 18** → **Accept all** → 25/25 resolved, manual fixes overwritten = 0. Then open
+   supplier C's feed and suggest again: its conflicts come pre-filled **from memory** of the team's decisions.
+
 Message: *"The agent proposes, our checks verify, a person merges. That's what makes AI safe on product data."*
 
 ## 4:40 — Metrics (20 s)

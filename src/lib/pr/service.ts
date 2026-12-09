@@ -146,7 +146,10 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
 
     const authorType = prAuthorType(pr.kind);
     const impact = computeImpact(channels, catalogue.products, applied);
-    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, manualOverwritten: countManualOverwrites(applied, catalogue.provenance, authorType) });
+    // a custom resolution is a value a person composed (e.g. a merged text that keeps the team's edit): not an overwrite
+    const customIds = new Set(candidates.filter((r) => r.resolution === "custom").map((r) => `${r.productId}|${r.attributeKey}|${r.locale}`));
+    const overwriting = applied.filter((p) => !customIds.has(`${p.productId}|${p.attributeKey}|${p.locale}`));
+    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, manualOverwritten: countManualOverwrites(overwriting, catalogue.provenance, authorType) });
 
     const now = new Date();
     const written = await writeCommit(tx, {

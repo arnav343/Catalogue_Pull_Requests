@@ -93,6 +93,8 @@ the business impact, the effort, and the risks. Effort assumes the current two-p
 
 ### Idea 2: Semantic three-way merge for text fields
 
+> **Status: built (MVP)** as the Merge copilot on supplier-feed PRs (`src/lib/merge/copilot.ts`, `copilotService.ts`).
+
 - **Problem.** For free text, the three-way merge (`merge/threeWay.ts`) can only offer *take ours* or *take
   theirs*. Supplier says "New formula 2027"; the team had added "Our tip: ideal for everyday office use". Today one
   of them is lost.
@@ -111,6 +113,8 @@ the business impact, the effort, and the risks. Effort assumes the current two-p
 - **Risks.** Subtle meaning changes. Always show the diff, and never auto-apply in the MVP.
 
 ### Idea 3: Resolution memory (learn how this team resolves conflicts)
+
+> **Status: built (MVP)** as the Merge copilot on supplier-feed PRs (`src/lib/merge/copilot.ts`, `copilotService.ts`).
 
 - **Problem.** Every feed version, the team answers the same conflict questions again. For example, "supplier A's
   materials are wrong, keep ours" and "supplier C's net prices always win".
