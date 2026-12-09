@@ -7,6 +7,7 @@ const ITEMS = [
   { href: "/supplier-feeds", label: "Supplier feeds", icon: "⤓" },
   { href: "/catalogue", label: "Catalogue", icon: "▦" },
   { href: "/bisect", label: "Bisect", icon: "⌖" },
+  { href: "/releases", label: "Release results", icon: "📈" },
   { href: "/channels", label: "Channels", icon: "⇶" },
   { href: "/agents", label: "Agents", icon: "🤖" },
   { href: "/activity", label: "Activity", icon: "◷" },

@@ -119,6 +119,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
               <button className="rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">↩ Create revert PR for #{top.release.prId}</button>
               <span className="ml-2 text-xs text-muted">Opens a pull request with the old values (impact preview included); nothing is published until it is merged.</span>
             </form>
+            <p><Link className="link" href={`/pull-requests/${top.release.prId}?tab=results&rch=${params.channel}`}>📈 See what #{top.release.prId} did to sales, measured against untouched products →</Link></p>
           </div>
         </Box>
       )}

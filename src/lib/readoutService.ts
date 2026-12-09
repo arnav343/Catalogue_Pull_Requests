@@ -1,0 +1,185 @@
+// Database side of release readouts: loads sales, releases and categories, measures each merged pull request, and
+// prices open pull requests from what past releases did (see readout.ts for the statistics).
+import { sql } from "drizzle-orm";
+import { db } from "@/db/client";
+import type { ImpactSummary } from "@/db/schema";
+import type { Impact } from "./pr/impact";
+import { prImpact } from "./pr/service";
+import { chooseGroups, MIN_SALE_DAYS, poolEffects, PRE_DAYS, readout, revenueAtRisk, WINDOWS, type Groups, type Readout, type RevenueAtRisk, type Verdict } from "./readout";
+
+export interface SalesMatrix { days: string[]; sales: Map<string, Map<number, number[]>> }
+
+export interface ReleaseInfo {
+  prId: number;
+  title: string;
+  kind: string;
+  date: string; // YYYY-MM-DD
+  products: number[];
+  /** Category of each re-categorised product before this release. */
+  oldCategories: Record<string, unknown>;
+  impactSummary: ImpactSummary | null;
+}
+
+interface Context {
+  matrix: SalesMatrix;
+  releases: ReleaseInfo[];
+  categoryOf: Map<number, string>;
+  allProducts: number[];
+}
+
+const addDays = (iso: string, n: number) => new Date(Date.parse(iso + "T00:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
+
+// Sales only change when the database is reseeded, so the matrix is kept for a minute.
+let matrixCache: { at: number; value: Promise<SalesMatrix> } | null = null;
+
+export function loadSalesMatrix(): Promise<SalesMatrix> {
+  if (matrixCache && Date.now() - matrixCache.at < 60_000) return matrixCache.value;
+  const value = (async (): Promise<SalesMatrix> => {
+    const [range] = await db.execute<{ first: string | null; last: string | null }>(sql`
+      select to_char(min(date), 'YYYY-MM-DD') as first, to_char(max(date), 'YYYY-MM-DD') as last from sales_daily`);
+    if (!range?.first || !range.last) return { days: [], sales: new Map() };
+    const days: string[] = [];
+    for (let d = range.first; d <= range.last; d = addDays(d, 1)) days.push(d);
+    const rows = await db.execute<{ channel: string; product_id: number; idx: number[]; rev: number[] }>(sql`
+      select c.key::text as channel, s.product_id, array_agg(s.date - ${range.first}::date order by s.date) as idx, array_agg(s.revenue order by s.date) as rev
+      from sales_daily s join channels c on c.id = s.channel_id
+      group by c.id, c.key, s.product_id order by c.id, s.product_id`);
+    const sales = new Map<string, Map<number, number[]>>();
+    for (const r of rows) {
+      const byProduct = sales.get(r.channel) ?? sales.set(r.channel, new Map()).get(r.channel)!;
+      const v = new Array<number>(days.length).fill(0);
+      r.idx.forEach((i, k) => { v[Number(i)] = Number(r.rev[k]); });
+      byProduct.set(r.product_id, v);
+    }
+    return { days, sales };
+  })();
+  matrixCache = { at: Date.now(), value };
+  value.catch(() => { matrixCache = null; });
+  return value;
+}
+
+async function loadContext(): Promise<Context> {
+  const [matrix, releases, cats, prods] = await Promise.all([
+    loadSalesMatrix(),
+    db.execute<{ pr_id: number; title: string; kind: string; date: string; products: number[]; old_categories: Record<string, unknown>; impact_summary: ImpactSummary | null }>(sql`
+      select pr.id as pr_id, pr.title, pr.kind::text as kind, to_char(r.published_at, 'YYYY-MM-DD') as date, pr.impact_summary,
+        array_agg(distinct ch.product_id) as products,
+        coalesce(jsonb_object_agg(ch.product_id, ch.old_value) filter (where ch.attribute_key = 'category_path'), '{}'::jsonb) as old_categories
+      from releases r join pull_requests pr on pr.id = r.pr_id join changes ch on ch.commit_id = pr.merge_commit_id
+      group by pr.id, r.published_at order by r.published_at, pr.id`),
+    db.execute<{ product_id: number; category: string | null }>(sql`select product_id, value #>> '{}' as category from field_state where attribute_key = 'category_path' and locale = ''`),
+    db.execute<{ id: number }>(sql`select id from products order by id`),
+  ]);
+  return {
+    matrix,
+    releases: releases.map((r) => ({ prId: r.pr_id, title: r.title, kind: r.kind, date: r.date, products: r.products.map(Number), oldCategories: r.old_categories ?? {}, impactSummary: r.impact_summary })),
+    categoryOf: new Map(cats.map((c) => [c.product_id, c.category ?? ""])),
+    allProducts: prods.map((p) => p.id),
+  };
+}
+
+export interface Overlap { prId: number; title: string; date: string; products: number }
+
+export interface ReleaseReadout {
+  release: ReleaseInfo;
+  readout: Readout;
+  groups: Groups;
+  /** Other releases that changed some of the same products while this one was being measured. */
+  overlaps: Overlap[];
+}
+
+function measureRelease(ctx: Context, release: ReleaseInfo, treated = release.products, channel?: string): ReleaseReadout {
+  const categoryOf = new Map(ctx.categoryOf);
+  for (const [id, old] of Object.entries(release.oldCategories)) if (typeof old === "string") categoryOf.set(Number(id), old);
+  const from = addDays(release.date, -PRE_DAYS), to = addDays(release.date, WINDOWS.at(-1)!);
+  const dataFrom = ctx.matrix.days[0] ?? "";
+  // products other releases changed inside the analysis window (releases before the first sales day do not matter)
+  const others = ctx.releases.filter((r) => r.prId !== release.prId && r.date >= from && r.date <= to && r.date >= dataFrom);
+  const busy = new Set(others.flatMap((r) => r.products));
+  const groups = chooseGroups({ treated, categoryOf, allProducts: ctx.allProducts, busy });
+  const treatedSet = new Set(treated);
+  const overlaps = others.filter((r) => r.date > release.date).map((r) => ({ prId: r.prId, title: r.title, date: r.date, products: r.products.filter((id) => treatedSet.has(id)).length })).filter((o) => o.products > 0);
+  const sales = channel ? new Map([[channel, ctx.matrix.sales.get(channel) ?? new Map()]]) : ctx.matrix.sales;
+  return { release, readout: readout({ days: ctx.matrix.days, sales, releaseDate: release.date, groups }), groups, overlaps };
+}
+
+/** Readout of one merged pull request, or null when it has no release (not merged). */
+export async function prReadout(prId: number): Promise<ReleaseReadout | null> {
+  const ctx = await loadContext();
+  const release = ctx.releases.find((r) => r.prId === prId);
+  return release ? measureRelease(ctx, release) : null;
+}
+
+export interface RejectionEvidence { prId: number; title: string; channel: string; products: number; verdict: Verdict; lift: number; lo: number; hi: number; se: number }
+
+/**
+ * What happened to sales when the impact preview predicted rejected listings: for every release that rejected listings,
+ * the readout of exactly those products on exactly that channel.
+ */
+async function rejectionEvidence(ctx: Context): Promise<RejectionEvidence[]> {
+  const out: RejectionEvidence[] = [];
+  for (const release of ctx.releases.filter((r) => (r.impactSummary?.listingsRejected ?? 0) > 0)) {
+    const preview = await prImpact(release.prId);
+    if (!preview) continue;
+    for (const c of preview.impact.channels) {
+      if (!c.listingsRejected.length || !ctx.matrix.sales.has(c.key)) continue;
+      const m = measureRelease(ctx, release, c.listingsRejected, c.key);
+      const ch = m.readout.channels[0];
+      const e = ch?.headline?.effect;
+      if (!e || !usable(ch)) continue;
+      out.push({ prId: release.prId, title: release.title, channel: c.key, products: c.listingsRejected.length, verdict: ch.verdict, lift: e.lift, lo: e.lo, hi: e.hi, se: e.se });
+    }
+  }
+  return out;
+}
+
+export interface MemoryRow { kind: string; channel: string; n: number; lift: number; lo: number; hi: number; prIds: number[] }
+
+/** A channel readout good enough to learn from: past the verdict window, with enough sales and a passed placebo test. */
+function usable(c: Readout["channels"][number]): boolean {
+  return c.verdict !== "too_early" && c.verdict !== "no_data" && c.saleDays >= MIN_SALE_DAYS && !!c.headline?.placebo?.passed;
+}
+
+/** Every release measured, plus what they teach: pooled effect per kind of change and channel, and the rejection evidence. */
+export async function allReadouts(): Promise<{ readouts: ReleaseReadout[]; memory: MemoryRow[]; evidence: RejectionEvidence[]; dataTo: string; ms: number }> {
+  const t0 = performance.now();
+  const ctx = await loadContext();
+  const readouts = ctx.releases.map((r) => measureRelease(ctx, r));
+  const groups = new Map<string, { kind: string; channel: string; effects: Array<{ lift: number; se: number }>; prIds: number[] }>();
+  for (const r of readouts) {
+    for (const c of r.readout.channels) {
+      const e = c.headline?.effect;
+      // the same quality gates as a verdict: two weeks of data, enough sales, a passed placebo test
+      if (!e || !usable(c)) continue;
+      const key = `${r.release.kind}|${c.channel}`;
+      const g = groups.get(key) ?? groups.set(key, { kind: r.release.kind, channel: c.channel, effects: [], prIds: [] }).get(key)!;
+      g.effects.push({ lift: e.lift, se: e.se });
+      g.prIds.push(r.release.prId);
+    }
+  }
+  const memory = [...groups.values()].map((g) => ({ kind: g.kind, channel: g.channel, prIds: g.prIds, ...poolEffects(g.effects)! }));
+  const evidence = await rejectionEvidence(ctx);
+  return { readouts, memory, evidence, dataTo: ctx.matrix.days.at(-1) ?? "", ms: performance.now() - t0 };
+}
+
+export interface ChannelRisk extends RevenueAtRisk { channel: string; evidence: RejectionEvidence[] }
+
+/**
+ * Revenue at risk for an open pull request: on each channel where the preview says listings would be rejected, the
+ * revenue those products made over the last 28 days of sales, times the share of revenue lost when listings were
+ * rejected before.
+ */
+export async function revenueAtRiskForPr(impact: Impact): Promise<{ risks: ChannelRisk[]; dataTo: string }> {
+  const rejecting = impact.channels.filter((c) => c.listingsRejected.length);
+  if (!rejecting.length) return { risks: [], dataTo: "" };
+  const ctx = await loadContext();
+  const evidence = await rejectionEvidence(ctx);
+  const risks: ChannelRisk[] = [];
+  for (const c of rejecting) {
+    const sales = ctx.matrix.sales.get(c.key);
+    if (!sales) continue; // channels without sales data (PDF catalogue, translations)
+    const daily = ctx.matrix.days.map((_, i) => c.listingsRejected.reduce((s, id) => s + (sales.get(id)?.[i] ?? 0), 0));
+    risks.push({ channel: c.key, evidence, ...revenueAtRisk(daily, c.listingsRejected.length, evidence) });
+  }
+  return { risks, dataTo: ctx.matrix.days.at(-1) ?? "" };
+}

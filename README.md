@@ -17,7 +17,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000
-npm test        # 94 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 111 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -40,6 +40,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`src/lib/fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
 | Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged | `/supplier-feeds` |
 | Revert | Every merged PR has *Revert*: opens a new PR restoring the values from before the merge, with its own impact preview. Fields changed again since are left alone (listed in the PR description); an already-open revert is reused | `/pull-requests/[id]` (merged) |
+| Release results | Every merged PR measured like an experiment: per channel, the products it changed against comparable untouched products in the same category, before vs after (difference-in-differences on revenue, delta-method intervals with Student's t, adjusted for 3 channels). A verdict needs 14 days of sales and a passed placebo test; it is set next to what the impact preview predicted. *Release results* lists every release, a prediction check and a release memory (typical effect per kind of change, random-effects pooled). Open PRs that would reject listings show **revenue at risk**, priced from what rejected listings cost before (`readout.ts`) | PR → *Results* tab, `/releases` |
 | Bisect | Change-point detection + difference-in-differences ranking of releases + git-bisect view; one-click revert PR for the culprit | `/bisect` |
 | Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
 | Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
@@ -57,7 +58,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
   part of primary keys.
 - **Core logic is pure and tested** (`src/lib/`): channel render/validate (`channels/engine.ts`), impact preview
   (`pr/impact.ts`), PR generators, CSV parsing and single-product edit validation (`pr/generators.ts`), three-way merge (`merge/threeWay.ts`), revert (`pr/revert.ts`), fuzzer (`fuzz.ts`), bisect
-  (`bisect.ts`), blame (`blame.ts`), commit replay (`commits/replay.ts`). The UI and server actions stay thin.
+  (`bisect.ts`), release readout (`readout.ts`), blame (`blame.ts`), commit replay (`commits/replay.ts`). The UI and server actions stay thin.
 - **Agents** (`src/lib/agents/`): `fixit.ts` (pure: diagnosis, rewrite checks, offline fallback), `runtime.ts` (a
   tool-use loop on the Anthropic API with Zod-typed tools, step log and turn budget), `fixitService.ts` (database
   side). The strongest tool an agent has is "open a pull request", and it is re-checked in code before it opens.

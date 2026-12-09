@@ -36,6 +36,8 @@ sources (supplier / manual / rule / import) and the last commit per field.
 3. *(Optional, +20 s)* **Stress test** tab: *"And tomorrow?"* If suppliers raise the minimum advertised price by 5%,
    **3 more** ads break; by 10%, **8**; a 10% promotion on top, **11**. Without this change: **0**. The fuzzer ran
    880 edge-case variants (long names, missing GTIN, new sub-category, ...) in milliseconds.
+   Above the summary: **Revenue at risk if merged: €6,386** (range €4,989 – €7,578) over the next 28 days: what these
+   18 products made on Shopping ads, priced with what rejected listings cost before (PR #28: −100%).
 4. Click **Leave out 18 breaking products and merge the rest**: 22 products get the discount, one commit, one release.
 
 ## 1:50 — Incident 1: supplier feed vs the team's manual fixes (60 s)
@@ -57,6 +59,11 @@ sources (supplier / manual / rule / import) and the last commit per field.
    the drop): the new category is not in the marketplace taxonomy, so 40 listings were removed. The ranked list
    shows the harmless releases explaining ~0%, and the git-bisect view finds #28 in **4 steps**.
 4. **Create revert PR for #28** → PR **#45**: impact shows **40 listings restored**. (Merge or leave open.)
+5. *(+30 s)* Back on bisect, **📈 See what #28 did to sales** → PR #28 **Results** tab: the 40 products lost **100%** of
+   their marketplace revenue against 27 untouched Office > Paper products (**€692 a day, 38% of the category**), no
+   effect on the B2B shop or ads, placebo test passed, and **✓ the impact preview predicted it** (40 listings rejected).
+   **Release results** in the sidebar: every release measured; #28 is the only one that hurt sales, and the harmless
+   releases around it show no clear effect. *"We don't just predict what a change will do, we measure what it did."*
 
 ## 3:50 — Incident 5: where did "2.5 kg" come from? (50 s)
 

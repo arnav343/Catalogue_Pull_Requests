@@ -14,6 +14,8 @@ import { KindBadge, StatusBadge } from "../badges";
 import { mergePr, rejectPr, revertPr } from "../actions";
 import { ConflictsTab } from "./conflicts";
 import { agentRunForPr } from "@/lib/agents/fixitService";
+import { prReadout, revenueAtRiskForPr } from "@/lib/readoutService";
+import { ResultsTab, RevenueAtRisk, verdictLabel } from "./results";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -25,10 +27,13 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   await connection();
   const id = Number((await params).id);
   const sp = await searchParams;
-  const [data, preview, reverts, agentRun] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id), agentRunForPr(id)]);
+  const [data, preview, reverts, agentRun, results] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id), agentRunForPr(id), prReadout(id)]);
   if (!data || !preview) notFound();
   const { pr, rows } = data;
   const { impact, channels, catalogue } = preview;
+  // open pull requests: what the predicted rejections would cost, priced from past releases
+  const atRisk = pr.status === "open" ? await revenueAtRiskForPr(impact) : null;
+  const channelNames = Object.fromEntries(channels.map((c) => [c.key, c.name]));
   const conflicts = rows.filter((r) => r.conflict);
   const tab = one(sp.tab) || (conflicts.length && pr.status === "open" ? "conflicts" : "impact");
   const error = one(sp.error), notice = one(sp.notice);
@@ -52,6 +57,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const fragileCount = stress.scenarios.filter((x) => x.verdict === "fragile").length;
   const tabs = [
     ...(conflicts.length ? [{ key: "conflicts", label: `Conflicts`, count: unresolved ? `${unresolved} open` : `${conflicts.length} resolved` }] : []),
+    ...(pr.status === "merged" ? [{ key: "results", label: "📈 Results", count: results ? verdictLabel(results.readout, channelNames) : "no release" }] : []),
     { key: "impact", label: "Impact", count: String(impact.breakingProductIds.length ? `${impact.breakingProductIds.length} breaking` : "ok") },
     { key: "files", label: "Products changed", count: String(products) },
     { key: "stress", label: "Stress test", count: fragileCount ? `${fragileCount} edge case${fragileCount === 1 ? "" : "s"}` : "ok" },
@@ -79,6 +85,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         <div className="min-w-0 space-y-4">
           {contrast && <Contrast without={contrast.without} withUs={contrast.withUs} tool={contrast.tool} />}
           <ImpactCards impact={impact} channels={channels} />
+          {atRisk && <RevenueAtRisk risks={atRisk.risks} names={channelNames} dataTo={atRisk.dataTo} />}
           <Box title={<span>🤖 Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "template (no LLM key set)"}</span></span>}>
             <div className="space-y-2 p-4">
               <p>{explanation.summary}</p>
@@ -100,6 +107,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
       <div className="mt-4">
         {tab === "conflicts" && <ConflictsTab pr={pr} rows={conflicts} page={Math.max(1, Number(one(sp.cpage)) || 1)} />}
         {tab === "stress" && <StressTest report={stress} />}
+        {tab === "results" && <ResultsTab prId={pr.id} data={results} impact={impact} names={channelNames} selected={one(sp.rch)} />}
         {tab === "impact" && <ImpactDetails impact={impact} channels={channels} prId={pr.id} />}
         {tab === "files" && <FilesChanged prId={pr.id} rows={rows} impact={impact} channels={channels} nameOf={nameOf} imageOf={imageOf}
           filter={{ attr: one(sp.attr), channel: one(sp.channel), breaking: one(sp.breaking) === "1", page: Number(one(sp.page)) || 1 }} />}
