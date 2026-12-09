@@ -1,5 +1,7 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { formatValue } from "@/lib/values";
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
@@ -88,4 +90,24 @@ export function Contrast({ without, withUs, tool = "review" }: { without: { head
       </div>
     </div>
   );
+}
+
+/** Product photo (the `image_url` field). Unoptimized so any URL typed into a product works without image config. */
+export function ProductImage({ src, alt, size = 40 }: { src: unknown; alt: string; size?: number }) {
+  const box = { width: size, height: size };
+  if (typeof src !== "string" || !src) {
+    return <span style={box} className="inline-flex shrink-0 items-center justify-center rounded-md border border-border bg-subtle text-[10px] text-muted">no image</span>;
+  }
+  return <Image src={src} alt={alt} width={size} height={size} unoptimized className="shrink-0 rounded-md border border-border bg-white object-cover" style={box} />;
+}
+
+/** True for fields that hold an image URL, so diffs can show the picture next to the text. */
+export const isImageField = (key: string) => key === "image_url" || key === "image";
+
+/** A field value as text, or as a picture with its path for image fields. */
+export function ValueView({ field, value, size = 56 }: { field: string; value: unknown; size?: number }) {
+  if (isImageField(field) && typeof value === "string" && value) {
+    return <span className="inline-flex items-center gap-2 align-middle"><ProductImage src={value} alt={field} size={size} /><span className="break-all">{value}</span></span>;
+  }
+  return <>{formatValue(value)}</>;
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { listCategories, listProducts, PAGE_SIZE } from "@/lib/queries/catalogue";
-import { Badge, CommitLink, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, CommitLink, EmptyState, PageHeader, ProductImage } from "@/components/ui";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -41,11 +41,12 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
         <div className="overflow-x-auto rounded-md border border-border">
           <table className="w-full text-left">
             <thead className="bg-subtle text-xs text-muted">
-              <tr>{["SKU", "Name (de)", "Category", "Colour", "List price", "Stock", "Supplier", "Manual fixes", "Last commit"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
+              <tr>{["", "SKU", "Name", "Category", "Colour", "List price", "Stock", "Supplier", "Manual fixes", "Last commit"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.id} className="border-t border-border hover:bg-subtle">
+                  <td className="py-1 pl-3"><Link href={`/catalogue/${r.sku}`}><ProductImage src={r.image} alt={r.name ?? r.sku} size={36} /></Link></td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono"><Link href={`/catalogue/${r.sku}`} className="link">{r.sku}</Link></td>
                   <td className="max-w-sm truncate px-3 py-2" title={r.name ?? ""}>{r.name}</td>
                   <td className="px-3 py-2 text-muted">{r.category}</td>

@@ -9,7 +9,7 @@ import { prFacts, summarizeImpact } from "@/lib/pr/summary";
 import { explainPr } from "@/lib/explain";
 import type { ChannelDef, Issue } from "@/lib/channels/engine";
 import { formatValue, valuesEqual } from "@/lib/values";
-import { Badge, Box, CommitLink, Contrast, EmptyState, fmtDate } from "@/components/ui";
+import { Badge, Box, CommitLink, Contrast, EmptyState, ProductImage, ValueView, fmtDate } from "@/components/ui";
 import { KindBadge, StatusBadge } from "../badges";
 import { mergePr, rejectPr, revertPr } from "../actions";
 import { ConflictsTab } from "./conflicts";
@@ -34,7 +34,8 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const products = new Set(rows.map((r) => r.productId)).size;
   const facts = prFacts({ title: pr.title, kind: pr.kind, rows: rows.filter((r) => !r.excluded).map(rowToProposal), impact });
   const explanation = await explainPr(facts);
-  const nameOf = (pid: number) => formatValue(catalogue.products.get(pid)?.fields["name@de"] ?? null);
+  const nameOf = (pid: number) => formatValue(catalogue.products.get(pid)?.fields["name@en"] ?? catalogue.products.get(pid)?.fields["name@de"] ?? null);
+  const imageOf = (pid: number) => catalogue.products.get(pid)?.fields.image_url ?? null;
   const unresolved = conflicts.filter((r) => !r.resolution).length;
   const manualFixesOverwritten = rows.filter((r) => !r.excluded && r.conflict && r.resolution === "take_theirs").length;
   // "without review": every row exactly as proposed, nothing left out, no conflict decisions
@@ -98,7 +99,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         {tab === "conflicts" && <ConflictsTab pr={pr} rows={conflicts} page={Math.max(1, Number(one(sp.cpage)) || 1)} />}
         {tab === "stress" && <StressTest report={stress} />}
         {tab === "impact" && <ImpactDetails impact={impact} channels={channels} prId={pr.id} />}
-        {tab === "files" && <FilesChanged prId={pr.id} rows={rows} impact={impact} channels={channels} nameOf={nameOf}
+        {tab === "files" && <FilesChanged prId={pr.id} rows={rows} impact={impact} channels={channels} nameOf={nameOf} imageOf={imageOf}
           filter={{ attr: one(sp.attr), channel: one(sp.channel), breaking: one(sp.breaking) === "1", page: Number(one(sp.page)) || 1 }} />}
       </div>
     </div>
@@ -222,8 +223,8 @@ function ImpactDetails({ impact, channels, prId }: { impact: Impact; channels: C
   );
 }
 
-function FilesChanged({ prId, rows, impact, channels, nameOf, filter }: {
-  prId: number; rows: PrRow[]; impact: Impact; channels: ChannelDef[]; nameOf: (id: number) => string;
+function FilesChanged({ prId, rows, impact, channels, nameOf, imageOf, filter }: {
+  prId: number; rows: PrRow[]; impact: Impact; channels: ChannelDef[]; nameOf: (id: number) => string; imageOf: (id: number) => unknown;
   filter: { attr: string; channel: string; breaking: boolean; page: number };
 }) {
   const breaking = new Set(impact.breakingProductIds);
@@ -270,6 +271,7 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, filter }: {
             return (
               <div key={pid} className="overflow-hidden rounded-md border border-border">
                 <div className="flex flex-wrap items-center gap-2 border-b border-border bg-subtle px-3 py-1.5">
+                  <ProductImage src={imageOf(pid)} alt={nameOf(pid)} size={28} />
                   <Link href={`/catalogue/${changes[0].sku}`} className="link font-mono">{changes[0].sku}</Link>
                   <span className="truncate">{nameOf(pid)}</span>
                   {breaking.has(pid) && <Badge tone="danger">breaking</Badge>}
@@ -281,8 +283,8 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, filter }: {
                     {changes.map((c) => (
                       <tr key={c.id} className={`border-t border-border first:border-t-0 ${c.excluded ? "opacity-50" : ""}`}>
                         <td className="w-56 px-3 py-1 font-sans text-muted">{c.attributeKey}{c.locale && `@${c.locale}`}{c.conflict && <span className="ml-1 text-attention">conflict</span>}</td>
-                        <td className="bg-del-bg px-3 py-1 break-all">− {formatValue(c.baseValue)}</td>
-                        <td className="bg-add-bg px-3 py-1 break-all">+ {formatValue(c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue)}</td>
+                        <td className="bg-del-bg px-3 py-1 break-all">− <ValueView field={c.attributeKey} value={c.baseValue} /></td>
+                        <td className="bg-add-bg px-3 py-1 break-all">+ <ValueView field={c.attributeKey} value={c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -303,7 +305,7 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, filter }: {
                               return (
                                 <tr key={f} className={bad ? "bg-del-bg" : changed ? "bg-[#fff8c5]" : ""}>
                                   <td className="w-28 px-2 py-0.5 text-muted">{f}</td>
-                                  <td className="px-2 py-0.5 font-mono break-all">{changed ? <><s className="text-muted">{formatValue(d.before.fields[f])}</s> → </> : null}{formatValue(d.after.fields[f])}</td>
+                                  <td className="px-2 py-0.5 font-mono break-all">{changed ? <><s className="text-muted"><ValueView field={f} value={d.before.fields[f]} size={32} /></s> → </> : null}<ValueView field={f} value={d.after.fields[f]} size={32} /></td>
                                 </tr>
                               );
                             })}

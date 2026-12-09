@@ -5,7 +5,7 @@ import type { pullRequests } from "@/db/schema";
 import type { PrRow } from "@/lib/pr/service";
 import { explainConflict } from "@/lib/explain";
 import { formatValue } from "@/lib/values";
-import { Badge, Box, EmptyState, ProvenanceBadge } from "@/components/ui";
+import { Badge, Box, EmptyState, ProvenanceBadge, ValueView } from "@/components/ui";
 import { bulkResolve, resolveConflict } from "../actions";
 
 const PER_PAGE = 10;
@@ -20,7 +20,7 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
   // who last wrote our current value, and its provenance
   const meta = await db.execute<{ product_id: number; attribute_key: string; locale: string; provenance: "supplier" | "manual" | "rule" | "import"; author: string; name: string | null }>(sql`
     select fs.product_id, fs.attribute_key, fs.locale, fs.provenance, c.author,
-      (select n.value #>> '{}' from field_state n where n.product_id = fs.product_id and n.attribute_key = 'name' and n.locale = 'de') as name
+      (select n.value #>> '{}' from field_state n where n.product_id = fs.product_id and n.attribute_key = 'name' and n.locale = 'en') as name
     from field_state fs join commits c on c.id = fs.last_commit_id
     where (fs.product_id, fs.attribute_key, fs.locale) in (${sql.join(shown.map((r) => sql`(${r.productId}, ${r.attributeKey}, ${r.locale})`), sql`, `)})`);
   const metaOf = (r: PrRow) => meta.find((m) => m.product_id === r.productId && m.attribute_key === r.attributeKey && m.locale === r.locale);
@@ -66,7 +66,7 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
         const col = (label: string, v: unknown, cls: string, extra?: React.ReactNode) => (
           <div className={`min-w-0 flex-1 rounded border p-2 ${cls}`}>
             <div className="mb-1 text-xs font-semibold text-muted">{label} {extra}</div>
-            <div className="font-mono text-[13px] break-words">{formatValue(v)}</div>
+            <div className="font-mono text-[13px] break-words"><ValueView field={r.attributeKey} value={v} size={72} /></div>
           </div>
         );
         return (

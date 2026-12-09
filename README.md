@@ -41,6 +41,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Bisect | Change-point detection + difference-in-differences ranking of releases + git-bisect view; one-click revert PR for the culprit | `/bisect` |
 | Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
 | Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
+| Product images | Every product has a main photo (`image_url`, a normal versioned field): thumbnails in the catalogue, PR diffs and supplier conflicts show old vs new picture, the edit form previews a new URL | catalogue, product page, PRs |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
 
@@ -82,3 +83,27 @@ suite when the working directory starts with a lowercase drive letter (as some e
   strings verbatim); a reworded copy is not detected.
 - A PR is refused at merge if main changed any of its fields since it was opened (re-create it); there is no rebase.
 - An unknown product URL shows the not-found page with HTTP 200 (a side effect of streaming the page).
+
+## Product photos
+
+`public/product-images/` holds one stock photo per category (the `image_url` field of every product points to it),
+all from [Unsplash](https://unsplash.com) under the free [Unsplash License](https://unsplash.com/license). The demo
+works offline because the files are part of the repository.
+
+| File | Category | Photo |
+|---|---|---|
+| kop.jpg | Copy paper | [Brando Makes Branding](https://unsplash.com/photos/v9PwPnt4ji0) |
+| not.jpg | Notepads | [Kelly Sikkema](https://unsplash.com/photos/0KE2UZWeV2Q) |
+| bru.jpg | Envelopes | [Joanna Kosinska](https://unsplash.com/photos/LbMy35NyCNg) |
+| ton.jpg | Toner cartridges | [Unsplash photo](https://unsplash.com/photos/Da9qsu-0a00) |
+| kug.jpg | Ballpoint pens | [Unsplash photo](https://unsplash.com/photos/CUzhOX1cmjc) |
+| ord.jpg | Lever arch files | [Viktor Talashuk](https://unsplash.com/photos/05HLFQu8bFw) |
+| hae.jpg | Hanging files | [Maksym Kaharlytskyi](https://unsplash.com/photos/Q9y3LRuuxmg) |
+| vka.jpg | Shipping boxes | [Christopher Bill](https://unsplash.com/photos/5gSAWojmSpQ) |
+| vta.jpg | Padded mailers | [Unsplash photo](https://unsplash.com/photos/qJVfC0hgqMs) |
+| kle.jpg | Packing tape | [Unsplash photo](https://unsplash.com/photos/5FN_rHDs4pE) |
+| fue.jpg | Void fill | [Unsplash photo](https://unsplash.com/photos/YCMSWvgzziQ) |
+| ttb.jpg | Thermal transfer ribbons | [Element5 Digital](https://unsplash.com/photos/ThjUa4yYeX8) |
+| han.jpg | Work gloves | [Unsplash photo](https://unsplash.com/photos/RLShnUiFFNA) |
+| rei.jpg | Cleaners | [Unsplash photo](https://unsplash.com/photos/9gzU1mtTzWM) |
+| lag.jpg | Storage bins | [Unsplash photo](https://unsplash.com/photos/wyGkjY92Gxs) |

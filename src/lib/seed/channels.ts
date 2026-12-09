@@ -26,7 +26,7 @@ export const CHANNELS: ChannelDef[] = [
     mappings: [
       m("name", "title", "text", { locale: "de" }), m("gtin", "gtin"), m("colour", "colour"),
       m("category_path", "category", "enum_map", { map: MARKETPLACE_TAXONOMY }),
-      m("list_price", "price", "number"), m("images_count", "images", "number"), m("brand", "brand"),
+      m("list_price", "price", "number"), m("images_count", "images", "number"), m("brand", "brand"), m("image_url", "image"),
     ],
     rules: [
       { ruleType: "required", field: "gtin", params: {}, severity: "error", description: "GTIN is required" },
@@ -63,7 +63,7 @@ export const CHANNELS: ChannelDef[] = [
     key: "pdf_catalogue", name: "PDF catalogue",
     mappings: [
       m("name", "name", "text", { locale: "de" }), m("description", "description", "text", { locale: "de" }),
-      m("pack_qty", "pack_qty", "number"), m("weight_kg", "weight_kg", "number"), m("net_price", "price", "number"),
+      m("pack_qty", "pack_qty", "number"), m("weight_kg", "weight_kg", "number"), m("net_price", "price", "number"), m("image_url", "image"),
     ],
     rules: [
       { ruleType: "max_length", field: "description", params: { max: 400 }, severity: "error", description: "Description must be at most 400 characters" },

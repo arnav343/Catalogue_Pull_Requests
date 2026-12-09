@@ -47,7 +47,7 @@ describe("fuzz", () => {
   });
 
   it("finds nothing PR-specific for a change that does not touch the fields a scenario stresses", () => {
-    const rename = run(valueRename(all, ds.attributes.find((a) => a.key === "colour")!, "Schwarz", "schwarz")).report;
+    const rename = run(valueRename(all, ds.attributes.find((a) => a.key === "colour")!, "Black", "black")).report;
     expect(rename.scenarios.filter((s) => s.verdict === "fragile")).toEqual([]);
     expect(rename.sampled).toBe(60); // 107 changed products, sampled down
   });

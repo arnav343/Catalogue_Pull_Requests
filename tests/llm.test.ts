@@ -46,7 +46,7 @@ describe("explanations", () => {
 
   it("falls back to the template when the LLM fails or returns invalid output", async () => {
     setLlmForTests(new FakeLlm(() => { throw new Error("rate limited"); }));
-    const failed = await explainConflict({ sku: "X-1", product: "Ordner", field: "material", previousFeed: "Karton", newFeed: "Gemischt", current: "Recyclingpapier", currentSource: "manual", lastChangedBy: "Tom" });
+    const failed = await explainConflict({ sku: "X-1", product: "Binder", field: "material", previousFeed: "Cardboard", newFeed: "Mixed", current: "Recycled paper", currentSource: "manual", lastChangedBy: "Tom" });
     expect(failed.source).toBe("template");
     expect(failed.error).toMatch(/rate limited/);
     expect(failed.summary).toMatch(/Tom had already changed it/);

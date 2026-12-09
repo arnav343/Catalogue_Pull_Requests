@@ -21,10 +21,10 @@ sources (supplier / manual / rule / import) and the last commit per field.
 
 ## 0:20 — Incident 2: a harmless-looking rename empties shop filters (50 s)
 
-1. **Pull requests → New pull request → Value rename**: attribute *Colour*, rename `Schwarz` → `schwarz` → *Create*.
+1. **Pull requests → New pull request → Value rename**: attribute *Colour*, rename `Black` → `black` → *Create*.
 2. PR **#42** opens with the impact preview (computed in a few ms):
    - **B2B shop: 3 filters empty** (Tonerkartuschen, Hängeregistratur, Thermotransferbänder: every product there is black);
-   - **Marketplace: +107 errors**, because `schwarz` is not an allowed colour value.
+   - **Marketplace: +107 errors**, because `black` is not an allowed colour value.
 3. **Products changed** tab → filter *New errors in B2B shop* → open *Channel output before → after* on a product:
    the `facet_colour` value disappears.
 4. Click **Reject**. *"Caught before publishing."*

@@ -43,10 +43,10 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
         <div className="p-4">
           {kind === "bulk_import" && (
             <form action={createCsvPr} className="flex flex-col gap-3">
-              <p className="text-muted">First column <code>sku</code>, then one column per field, e.g. <code>net_price</code>, <code>name@de</code>, <code>colour</code>. Empty cells mean “no change”. Comma or semicolon separated.</p>
+              <p className="text-muted">First column <code>sku</code>, then one column per field, e.g. <code>net_price</code>, <code>name@en</code>, <code>colour</code>. Empty cells mean “no change”. Comma or semicolon separated.</p>
               <label className={label}>CSV file<input type="file" name="file" accept=".csv,text/csv" className={input} /></label>
               <label className={label}>…or paste CSV
-                <textarea name="csv" rows={6} className={`${input} font-mono text-[13px]`} placeholder={"sku,net_price,name@de\nKUG-1001,3.49,Novaro Kugelschreiber M, blau, 10 Stück"} />
+                <textarea name="csv" rows={6} className={`${input} font-mono text-[13px]`} placeholder={"sku,net_price,name@en\nKUG-1001,3.49,Novaro ballpoint pen M, blue, 10 pcs"} />
               </label>
               <button className={submit}>Create pull request</button>
             </form>
@@ -100,8 +100,8 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
                 </select>
               </label>
               <div className="flex gap-3">
-                <label className={label}>Rename value<input name="from" className={input} placeholder="Schwarz" required /></label>
-                <label className={label}>to<input name="to" className={input} placeholder="schwarz" required /></label>
+                <label className={label}>Rename value<input name="from" className={input} placeholder="Black" required /></label>
+                <label className={label}>to<input name="to" className={input} placeholder="black" required /></label>
               </div>
               <button className={submit}>Create pull request</button>
             </form>

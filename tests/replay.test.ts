@@ -7,18 +7,18 @@ describe("applyCommit", () => {
   it("records old values, sets provenance and drops no-op changes", () => {
     const state: StateMap = new Map();
     const c1 = applyCommit(state, 1, "supplier", [
-      { productId: 1, attributeKey: "colour", locale: "", newValue: "Schwarz" },
-      { productId: 1, attributeKey: "name", locale: "de", newValue: "Ordner" },
+      { productId: 1, attributeKey: "colour", locale: "", newValue: "Black" },
+      { productId: 1, attributeKey: "name", locale: "de", newValue: "Binder" },
     ]);
     expect(c1).toHaveLength(2);
     expect(c1[0].oldValue).toBeNull();
 
     const c2 = applyCommit(state, 2, "user", [
-      { productId: 1, attributeKey: "colour", locale: "", newValue: "Schwarz" }, // no-op
-      { productId: 1, attributeKey: "name", locale: "de", newValue: "Ordner A4" },
+      { productId: 1, attributeKey: "colour", locale: "", newValue: "Black" }, // no-op
+      { productId: 1, attributeKey: "name", locale: "de", newValue: "Binder A4" },
     ]);
-    expect(c2).toEqual([{ productId: 1, attributeKey: "name", locale: "de", oldValue: "Ordner", newValue: "Ordner A4" }]);
-    expect(state.get(fieldKey(1, "name", "de"))).toMatchObject({ value: "Ordner A4", lastCommitId: 2, provenance: "manual" });
+    expect(c2).toEqual([{ productId: 1, attributeKey: "name", locale: "de", oldValue: "Binder", newValue: "Binder A4" }]);
+    expect(state.get(fieldKey(1, "name", "de"))).toMatchObject({ value: "Binder A4", lastCommitId: 2, provenance: "manual" });
     expect(state.get(fieldKey(1, "colour", ""))).toMatchObject({ lastCommitId: 1, provenance: "supplier" });
   });
 

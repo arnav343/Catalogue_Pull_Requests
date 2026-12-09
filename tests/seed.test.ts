@@ -48,11 +48,11 @@ describe("seed", () => {
     }
   });
 
-  it("incident 2: three categories contain only 'Schwarz' products", () => {
+  it("incident 2: three categories contain only 'Black' products", () => {
     for (const path of ds.incidents.valueRename.categories) {
       const skus = ds.products.filter((p) => value(p.sku, "category_path") === path).map((p) => p.sku);
       expect(skus.length).toBeGreaterThan(0);
-      expect(skus.every((sku) => value(sku, "colour") === "Schwarz")).toBe(true);
+      expect(skus.every((sku) => value(sku, "colour") === "Black")).toBe(true);
     }
     expect(ds.incidents.valueRename.categories).toHaveLength(3);
   });

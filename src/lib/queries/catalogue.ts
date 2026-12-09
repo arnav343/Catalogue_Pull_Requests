@@ -7,7 +7,7 @@ export const PAGE_SIZE = 50;
 
 export type ProductListRow = {
   id: number; sku: string; supplier: string; name: string | null; category: string | null; brand: string | null;
-  colour: string | null; list_price: number | null; stock: string | null; last_commit_id: number; manual_fields: number; total: number;
+  colour: string | null; image: string | null; list_price: number | null; stock: string | null; last_commit_id: number; manual_fields: number; total: number;
 }
 
 export async function listProducts(f: { q?: string; category?: string; supplier?: string; page?: number }) {
@@ -16,10 +16,11 @@ export async function listProducts(f: { q?: string; category?: string; supplier?
   const rows = await db.execute<ProductListRow>(sql`
     with p as (
       select pr.id, pr.sku, pr.supplier,
-        max(case when fs.attribute_key = 'name' and fs.locale = 'de' then fs.value #>> '{}' end) as name,
+        max(case when fs.attribute_key = 'name' and fs.locale = 'en' then fs.value #>> '{}' end) as name,
         max(case when fs.attribute_key = 'category_path' then fs.value #>> '{}' end) as category,
         max(case when fs.attribute_key = 'brand' then fs.value #>> '{}' end) as brand,
         max(case when fs.attribute_key = 'colour' then fs.value #>> '{}' end) as colour,
+        max(case when fs.attribute_key = 'image_url' then fs.value #>> '{}' end) as image,
         max(case when fs.attribute_key = 'list_price' then (fs.value #>> '{}')::float end) as list_price,
         max(case when fs.attribute_key = 'stock_status' then fs.value #>> '{}' end) as stock,
         max(fs.last_commit_id) as last_commit_id,

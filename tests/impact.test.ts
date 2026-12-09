@@ -14,9 +14,9 @@ const skuOf = (id: number) => catalogue.get(id)!.sku;
 const ch = (impact: ReturnType<typeof computeImpact>, key: string) => impact.channels.find((c) => c.key === key)!;
 
 describe("impact preview", () => {
-  it("incident 2: renaming Schwarz → schwarz empties the colour filter in exactly the 3 all-black categories", () => {
+  it("incident 2: renaming Black → black empties the colour filter in exactly the 3 all-black categories", () => {
     const colour = ATTRIBUTES.find((a) => a.key === "colour")!;
-    const proposals = valueRename(all, colour, "Schwarz", "schwarz");
+    const proposals = valueRename(all, colour, "Black", "black");
     const impact = computeImpact(CHANNELS, catalogue, proposals);
     const b2b = ch(impact, "b2b_shop");
     expect(b2b.facetsEmptied.map((f) => f.group).sort()).toEqual([...ds.incidents.valueRename.categories].sort());
@@ -71,7 +71,7 @@ describe("impact preview", () => {
 
 describe("CSV import", () => {
   it("parses quotes, escaped quotes, semicolons and CRLF", () => {
-    expect(parseCsv('sku,name@de\r\nA,"Ordner, A4 ""breit"""\r\n')).toEqual([["sku", "name@de"], ["A", 'Ordner, A4 "breit"']]);
+    expect(parseCsv('sku,name@de\r\nA,"Binder, A4 ""wide"""\r\n')).toEqual([["sku", "name@de"], ["A", 'Binder, A4 "wide"']]);
     expect(parseCsv("sku;net_price\nA;3,5\n")).toEqual([["sku", "net_price"], ["A", "3,5"]]);
   });
 

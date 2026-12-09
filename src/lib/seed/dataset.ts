@@ -184,7 +184,7 @@ export function buildDataset(seed = SEED): Dataset {
 
   const m2 = b.commit(47, "Lena", "user", "Improve German descriptions for top sellers (Office)", "bulk_import", descFix.map((p) => [p, "description@de", `${b.get(p, "description@de")} Unser Tipp: ideal für den täglichen Büroeinsatz.`]));
   b.commit(49, "Price rule engine", "rule", "Promo: Klebeband −5% list price", "price_rule", inLeaf("KLE").map((p) => [p, "list_price", pct(b.get(p, "list_price"), 0.95)]));
-  const m3 = b.commit(51, "Tom", "user", "Correct material data (Office)", "bulk_import", matFix.map((p) => [p, "material", b.get(p, "material") === "Recyclingpapier" ? "Papier" : "Recyclingpapier"]));
+  const m3 = b.commit(51, "Tom", "user", "Correct material data (Office)", "bulk_import", matFix.map((p) => [p, "material", b.get(p, "material") === "Recycled paper" ? "Paper" : "Recycled paper"]));
   b.commit(52, "ERP import", "import", "ERP stock sync", "bulk_import", rng.sample(products, 40).map((p) => [p, "stock_status", rng.pick(["in_stock", "low_stock", "out_of_stock"])]), { sourceRef: "erp-stock-d52" });
   b.commit(53, "Anna", "user", "Standardise size notation (Office)", "bulk_import", sizeFix.map((p) => [p, "size", `${b.get(p, "size")} (Standard)`]));
 
@@ -195,7 +195,7 @@ export function buildDataset(seed = SEED): Dataset {
   harmless.push(b.commit(55, "DAM sync", "import", "New product images from DAM", "bulk_import", damProducts.map((p) => [p, "images_count", (b.get(p, "images_count") as number) + 1]), { sourceRef: "dam-export-d55" }));
   harmless.push(b.commit(57, "Price rule engine", "rule", "Price rule: Klebeband +3% list price", "price_rule", inLeaf("KLE").map((p) => [p, "list_price", pct(b.get(p, "list_price"), 1.03)])));
   harmless.push(b.commit(58, "Lena", "user", "Better German descriptions for work gloves", "bulk_import", rng.sample(inLeaf("HAN").filter((p) => !longDesc.includes(p)), 6).map((p) => [p, "description@de", `${b.get(p, "description@de")} Mit verstärkten Fingerkuppen.`])));
-  harmless.push(b.commit(60, "Tom", "user", "Add eco labels to notepads", "bulk_import", rng.sample(inLeaf("NOT"), 12).map((p) => [p, "eco_label", "Blauer Engel"])));
+  harmless.push(b.commit(60, "Tom", "user", "Add eco labels to notepads", "bulk_import", rng.sample(inLeaf("NOT"), 12).map((p) => [p, "eco_label", "Blue Angel"])));
   harmless.push(b.commit(61, "Translation import", "import", "French title fixes for lever arch files", "bulk_import", rng.sample(inLeaf("ORD"), 10).map((p) => [p, "name@fr", (b.get(p, "name@fr") as string).replace("classeur à levier", "classeur à levier (dos large)")]), { sourceRef: "translations-batch-18.xlsx" }));
 
   // Incident 4: category remap drops 40 copy-paper products out of the marketplace taxonomy
@@ -232,8 +232,8 @@ export function buildDataset(seed = SEED): Dataset {
   const feedAv2 = v2(feedAv1, (rows) => {
     for (const p of nameFix) { rows.get(p.sku)!["name@de"] = (rows.get(p.sku)!["name@de"] as string).toUpperCase().replace(/ STÜCK/g, " ST.").replace(/ BLATT/g, " BL."); conflictFields.push({ sku: p.sku, field: "name@de" }); }
     for (const p of descFix) { rows.get(p.sku)!["description@de"] = `${p.values["name@de"]}. Neue Rezeptur 2027. Jetzt noch besser.`; conflictFields.push({ sku: p.sku, field: "description@de" }); }
-    // "Gemischt" differs from both the v1 value and the team's fix (Papier / Recyclingpapier)
-    for (const p of matFix) { rows.get(p.sku)!.material = "Gemischt"; conflictFields.push({ sku: p.sku, field: "material" }); }
+    // "Mixed" differs from both the v1 value and the team's fix (Paper / Recycled paper)
+    for (const p of matFix) { rows.get(p.sku)!.material = "Mixed"; conflictFields.push({ sku: p.sku, field: "material" }); }
     const others = office.filter((p) => !nameFix.includes(p) && !descFix.includes(p) && !matFix.includes(p));
     for (const p of rng.sample(others, 70)) { const r = rows.get(p.sku)!; r.net_price = pct(r.net_price, rng.float(1.02, 1.06)); }
     // skip products whose images the DAM sync already changed, so the only conflicts are the 25 manual fixes
@@ -252,7 +252,7 @@ export function buildDataset(seed = SEED): Dataset {
 
   const incidents: Incidents = {
     supplierMerge: { supplier: "A", conflictFields, manualCommitIds: [m1.id, m2.id, m3.id] },
-    valueRename: { from: "Schwarz", to: "schwarz", categories: LEAVES.filter((l) => l.colours.length === 1 && l.colours[0] === "Schwarz").map((l) => l.path) },
+    valueRename: { from: "Black", to: "black", categories: LEAVES.filter((l) => l.colours.length === 1 && l.colours[0] === "Black").map((l) => l.path) },
     priceRule: { category: "Packaging > Shipping Boxes", percent: -12, belowMapSkus: belowMap.map((p) => p.sku) },
     categoryRemap: { commitId: remap.id, day: 62, from: copyPaper[0].leaf.path, to: UNMAPPED_REMAP_PATH, skus: copyPaper.map((p) => p.sku), topCategory: "Office > Paper", harmlessCommitIds: harmless.map((c) => c.id) },
     wrongWeight: { sku: weightProduct.sku, correct: 0.25, wrong: 2.5, importCommitId: weightImport.id, translationCommitId: translation.id },

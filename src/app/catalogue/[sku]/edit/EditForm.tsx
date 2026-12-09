@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useState } from "react";
 import { createManualEditPr } from "@/app/pull-requests/actions";
+import { ProductImage, isImageField } from "@/components/ui";
 
 export type EditField = {
   key: string;            // feed key, e.g. "weight_kg" or "name@en"
@@ -69,6 +70,13 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
             <textarea rows={4} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} className={input} aria-label={f.label} />
           ) : (
             <input type="text" value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} className={input} aria-label={f.label} />
+          )}
+          {isImageField(f.key) && (
+            <div className="mt-2 flex items-center gap-3 text-xs text-muted">
+              {ch && <><ProductImage src={f.initial} alt="before" size={64} /><span>→</span></>}
+              <ProductImage src={values[f.key].trim()} alt="preview" size={64} />
+              <span>Image path in <code>/product-images/</code> or any https:// URL</span>
+            </div>
           )}
           {ch && <div className="mt-1 text-xs text-muted">was: <span className="font-mono">{f.initial || "—"}</span></div>}
           {prs.length > 0 && (
