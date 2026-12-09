@@ -138,7 +138,7 @@ export const channelMappings = pgTable("channel_mappings", {
   attributeKey: text("attribute_key").notNull().references(() => attributes.key),
   outputField: text("output_field").notNull(),
   transform: transform("transform").notNull(),
-  // e.g. { locale: "de" }, { map: {...} } for enum_map, { fields: [...], separator } for concat
+  // e.g. { locale: "en" }, { map: {...} } for enum_map, { fields: [...], separator } for concat
   params: jsonb("params").$type<Record<string, unknown>>().notNull().default({}),
 });
 
@@ -159,7 +159,7 @@ export const supplierFeeds = pgTable("supplier_feeds", {
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
 }, (t) => [uniqueIndex("supplier_feeds_version_idx").on(t.supplier, t.version)]);
 
-// Feed row data uses keys "attribute" or "attribute@locale", e.g. { "name@de": "...", "weight_kg": 0.25 }
+// Feed row data uses keys "attribute" or "attribute@locale", e.g. { "name@en": "...", "weight_kg": 0.25 }
 export const supplierFeedRows = pgTable("supplier_feed_rows", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   feedId: integer("feed_id").notNull().references(() => supplierFeeds.id),

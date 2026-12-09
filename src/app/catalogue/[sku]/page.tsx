@@ -13,7 +13,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
   const data = await getProduct(decodeURIComponent(sku));
   if (!data) notFound();
   const { product, fields, history } = data;
-  const name = fields.find((f) => f.attribute_key === "name" && f.locale === "en") ?? fields.find((f) => f.attribute_key === "name" && f.locale === "de");
+  const name = fields.find((f) => f.attribute_key === "name" && f.locale === "en");
   const image = fields.find((f) => f.attribute_key === "image_url")?.value;
   const channels = await loadChannels();
   const state = { id: 0, sku: product.sku, fields: Object.fromEntries(fields.map((f) => [feedKey(f.attribute_key, f.locale), f.value as never])) };

@@ -22,9 +22,9 @@ const m = (attributeKey: string, outputField: string, transform: Transform = "te
 
 export const CHANNELS: ChannelDef[] = [
   {
-    key: "marketplace", name: "Marketplace (DE)",
+    key: "marketplace", name: "Marketplace",
     mappings: [
-      m("name", "title", "text", { locale: "de" }), m("gtin", "gtin"), m("colour", "colour"),
+      m("name", "title", "text", { locale: "en" }), m("gtin", "gtin"), m("colour", "colour"),
       m("category_path", "category", "enum_map", { map: MARKETPLACE_TAXONOMY }),
       m("list_price", "price", "number"), m("images_count", "images", "number"), m("brand", "brand"), m("image_url", "image"),
     ],
@@ -38,7 +38,7 @@ export const CHANNELS: ChannelDef[] = [
   {
     key: "b2b_shop", name: "B2B shop",
     mappings: [
-      m("name", "name", "text", { locale: "de" }), m("category_path", "category"), m("net_price", "price", "number"),
+      m("name", "name", "text", { locale: "en" }), m("category_path", "category"), m("net_price", "price", "number"),
       m("colour", "facet_colour", "enum_map", { map: COLOUR_FACET }), m("material", "facet_material"), m("size", "facet_size"),
     ],
     rules: [
@@ -50,7 +50,7 @@ export const CHANNELS: ChannelDef[] = [
   {
     key: "ads", name: "Shopping ads",
     mappings: [
-      m("name", "title", "text", { locale: "de" }), m("list_price", "price", "number"),
+      m("name", "title", "text", { locale: "en" }), m("list_price", "price", "number"),
       m("min_advertised_price", "min_advertised_price", "number"), m("images_count", "images", "number"),
     ],
     rules: [
@@ -62,7 +62,7 @@ export const CHANNELS: ChannelDef[] = [
   {
     key: "pdf_catalogue", name: "PDF catalogue",
     mappings: [
-      m("name", "name", "text", { locale: "de" }), m("description", "description", "text", { locale: "de" }),
+      m("name", "name", "text", { locale: "en" }), m("description", "description", "text", { locale: "en" }),
       m("pack_qty", "pack_qty", "number"), m("weight_kg", "weight_kg", "number"), m("net_price", "price", "number"), m("image_url", "image"),
     ],
     rules: [
@@ -71,13 +71,13 @@ export const CHANNELS: ChannelDef[] = [
     ],
   },
   {
-    key: "translations", name: "Translations (de/en/fr)",
-    mappings: (["de", "en", "fr"] as const).flatMap((loc) => [
+    key: "translations", name: "Translations (en/fr/es)",
+    mappings: (["en", "fr", "es"] as const).flatMap((loc) => [
       m("name", `name_${loc}`, "text", { locale: loc }), m("description", `description_${loc}`, "text", { locale: loc }),
     ]),
     rules: [
-      { ruleType: "all_locales", field: "name", params: { locales: ["de", "en", "fr"] }, severity: "error", description: "Name must exist in de, en and fr" },
-      { ruleType: "all_locales", field: "description", params: { locales: ["de", "en", "fr"] }, severity: "error", description: "Description must exist in de, en and fr" },
+      { ruleType: "all_locales", field: "name", params: { locales: ["en", "fr", "es"] }, severity: "error", description: "Name must exist in en, fr and es" },
+      { ruleType: "all_locales", field: "description", params: { locales: ["en", "fr", "es"] }, severity: "error", description: "Description must exist in en, fr and es" },
     ],
   },
 ];

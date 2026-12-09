@@ -23,7 +23,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
 
 1. **Pull requests → New pull request → Value rename**: attribute *Colour*, rename `Black` → `black` → *Create*.
 2. PR **#42** opens with the impact preview (computed in a few ms):
-   - **B2B shop: 3 filters empty** (Tonerkartuschen, Hängeregistratur, Thermotransferbänder: every product there is black);
+   - **B2B shop: 3 filters empty** (Toner Cartridges, Hanging Files, Thermal Transfer Ribbons: every product there is black);
    - **Marketplace: +107 errors**, because `black` is not an allowed colour value.
 3. **Products changed** tab → filter *New errors in B2B shop* → open *Channel output before → after* on a product:
    the `facet_colour` value disappears.
@@ -44,7 +44,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
    **"a naive import would overwrite 25 manual fixes"**.
 2. **Open merge pull request** → PR **#44**, **Conflicts** tab: base (previous feed) / supplier (new feed) / ours,
    who made our edit, and a plain-language explanation per conflict.
-3. **Bulk resolve**: for `name@de`, `description@de` and `material`, *always keep ours* (only where ours is a manual
+3. **Bulk resolve**: for `name@en`, `description@en` and `material`, *always keep ours* (only where ours is a manual
    fix) → badge **manual fixes overwritten = 0**.
 4. **Approve & merge** (merge anyway: the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
    which is worth a follow-up with the supplier). The 3 missing SKUs are flagged, never deleted.
@@ -63,10 +63,10 @@ sources (supplier / manual / rule / import) and the last commit per field.
 1. **Catalogue** → search `VTA-1003` → *Channel outputs → PDF catalogue*: weight `2.5` (the pack weighs 0.25 kg).
 2. Click the value → **Blame**: PDF `weight_kg` → attribute `weight_kg` → **commit #12 "ERP weight sync"**
    (day 30, `erp-weights-2026-10-02.csv`) is the first commit with the wrong value.
-3. *Copied into other fields*: `description@en` and `description@fr` were written later by commit **#17**
-   (translation agency) and repeat "2.5 kg"; the German description still says 0,25 kg.
+3. *Copied into other fields*: `description@fr` and `description@es` were written later by commit **#17**
+   (translation agency) and repeat "2.5 kg"; the English description still says 0.25 kg.
 4. Click *history* for the full field timeline.
-5. *(Optional, +30 s)* **Fix it**: product page → **✎ Edit** → Weight `0.25`, then in the *en* and *fr* tabs change
+5. *(Optional, +30 s)* **Fix it**: product page → **✎ Edit** → Weight `0.25`, then in the *fr* and *es* tabs change
    "2.5 kg" to "0.25 kg" in the description → **Create pull request** (3 fields, one PR) → merge. One reviewed
    change fixes the source and every copy blame found. (Every merged PR also has **↩ Revert**, but reverting #12
    would undo all 29 weights it synced, and not the copies #17 made.)

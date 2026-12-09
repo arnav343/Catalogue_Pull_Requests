@@ -29,7 +29,7 @@ export interface FeedRow { sku: string; data: Record<string, Value> }
 export interface FieldMerge {
   sku: string;
   productId: number | null; // null for new SKUs
-  key: string;              // feed key, e.g. "name@de"
+  key: string;              // feed key, e.g. "name@en"
   attributeKey: string;
   locale: string;
   base: Value;

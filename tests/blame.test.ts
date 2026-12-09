@@ -46,7 +46,7 @@ describe("blame on seed data (incident 5)", () => {
   it("lists the translations that copied the wrong value afterwards", () => {
     const r = blame({ channels: CHANNELS, channelKey: "pdf_catalogue", outputField: "weight_kg", product, history })!;
     const copies = r.textCopies.map((c) => c.key);
-    expect(copies).toEqual(["description@en", "description@fr"]);
+    expect(copies).toEqual(["description@es", "description@fr"]);
     expect(r.textCopies.every((c) => c.writtenBy?.commitId === w.translationCommitId && c.copiedAfter)).toBe(true);
     expect(r.channelCopies.map((c) => c.channel)).toEqual(["pdf_catalogue"]);
   });

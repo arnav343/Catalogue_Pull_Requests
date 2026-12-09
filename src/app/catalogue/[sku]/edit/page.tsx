@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/ui";
 import { EditForm, type EditField } from "./EditForm";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
-const LOCALES = ["de", "en", "fr"];
+const LOCALES = ["en", "fr", "es"];
 
 export default async function EditProductPage({ params, searchParams }: { params: Promise<{ sku: string }>; searchParams: SP }) {
   await connection();
@@ -25,7 +25,7 @@ export default async function EditProductPage({ params, searchParams }: { params
     const key = feedKey(a.key, locale);
     return { key, label: a.label, type: a.type, unit: a.unit, options: a.options, locale, initial: text(key) };
   }));
-  const name = text("name@en") || text("name@de");
+  const name = text("name@en");
 
   return (
     <div className="max-w-4xl">

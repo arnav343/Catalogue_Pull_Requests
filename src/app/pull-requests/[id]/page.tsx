@@ -34,7 +34,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const products = new Set(rows.map((r) => r.productId)).size;
   const facts = prFacts({ title: pr.title, kind: pr.kind, rows: rows.filter((r) => !r.excluded).map(rowToProposal), impact });
   const explanation = await explainPr(facts);
-  const nameOf = (pid: number) => formatValue(catalogue.products.get(pid)?.fields["name@en"] ?? catalogue.products.get(pid)?.fields["name@de"] ?? null);
+  const nameOf = (pid: number) => formatValue(catalogue.products.get(pid)?.fields["name@en"] ?? null);
   const imageOf = (pid: number) => catalogue.products.get(pid)?.fields.image_url ?? null;
   const unresolved = conflicts.filter((r) => !r.resolution).length;
   const manualFixesOverwritten = rows.filter((r) => !r.excluded && r.conflict && r.resolution === "take_theirs").length;

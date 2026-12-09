@@ -16,7 +16,7 @@ export function fieldKey(productId: number, attributeKey: string, locale: string
   return `${productId}|${attributeKey}|${locale}`;
 }
 
-/** Feed rows and display use "attribute@locale" keys, e.g. "name@de"; non-localised fields have no suffix. */
+/** Feed rows and display use "attribute@locale" keys, e.g. "name@en"; non-localised fields have no suffix. */
 export function feedKey(attributeKey: string, locale: string = NO_LOCALE): string {
   return locale ? `${attributeKey}@${locale}` : attributeKey;
 }

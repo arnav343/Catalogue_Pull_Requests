@@ -4,7 +4,7 @@ import { feedKey, normalizeValue, type Value } from "../values";
 
 export type { ChannelDef, MappingDef, RuleDef };
 
-/** A product's full state, keyed like feeds: "name@de", "weight_kg", ... */
+/** A product's full state, keyed like feeds: "name@en", "weight_kg", ... */
 export interface ProductState {
   id: number;
   sku: string;

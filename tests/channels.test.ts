@@ -16,8 +16,8 @@ describe("checkRecord", () => {
     const gte = { ruleType: "gte_field" as const, field: "price", params: { other: "map" }, severity: "error" as const, description: "" };
     expect(checkRecord(gte, rec({ price: 9, map: 10 }))).toMatch(/below map/);
     expect(checkRecord(gte, rec({ price: 10, map: 10 }))).toBeNull();
-    const loc = { ruleType: "all_locales" as const, field: "name", params: { locales: ["de", "en", "fr"] }, severity: "error" as const, description: "" };
-    expect(checkRecord(loc, rec({ name_de: "a", name_en: "", name_fr: null }))).toBe("name missing in en, fr");
+    const loc = { ruleType: "all_locales" as const, field: "name", params: { locales: ["en", "fr", "es"] }, severity: "error" as const, description: "" };
+    expect(checkRecord(loc, rec({ name_en: "a", name_fr: "", name_es: null }))).toBe("name missing in fr, es");
     expect(checkRecord({ ruleType: "regex", field: "gtin", params: { pattern: "^\\d{13}$" }, severity: "warning", description: "" }, rec({ gtin: "12" }))).toMatch(/does not match/);
   });
 });
@@ -27,7 +27,7 @@ describe("render + validate", () => {
   const market = CHANNELS.find((c) => c.key === "marketplace") as ChannelDef;
 
   it("maps enum values case-sensitively, so a renamed value renders empty", () => {
-    const p = { id: 1, sku: "X", fields: { colour: "black", category_path: "A > B", "name@de": "x", material: "Metal", size: "A4", net_price: 1 } };
+    const p = { id: 1, sku: "X", fields: { colour: "black", category_path: "A > B", "name@en": "x", material: "Metal", size: "A4", net_price: 1 } };
     expect(render(b2b, p).fields.facet_colour).toBeNull();
     expect(render(b2b, { ...p, fields: { ...p.fields, colour: "Black" } }).fields.facet_colour).toBe("Black");
   });
@@ -41,7 +41,7 @@ describe("render + validate", () => {
   });
 
   it("an unmapped category means the marketplace rejects the listing", () => {
-    const p = { id: 1, sku: "X", fields: { "name@de": "Paper", gtin: "4000000000001", colour: "White", category_path: "Office > Paper > Printer Paper", list_price: 5, images_count: 2 } };
+    const p = { id: 1, sku: "X", fields: { "name@en": "Paper", gtin: "4000000000001", colour: "White", category_path: "Office > Paper > Printer Paper", list_price: 5, images_count: 2 } };
     const issues = validate(market, [render(market, p)]);
     expect(issues.map((i) => i.field)).toEqual(["category"]);
   });

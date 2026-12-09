@@ -6,7 +6,7 @@ import { feedKey, parseFeedKey, valuesEqual, type Value } from "../values";
 import { z } from "zod";
 import type { Proposal } from "./impact";
 
-const LOCALES = ["de", "en", "fr"];
+const LOCALES = ["en", "fr", "es"];
 
 function proposal(p: ProductState, key: string, newValue: Value): Proposal | null {
   const { attributeKey, locale } = parseFeedKey(key);
@@ -71,7 +71,7 @@ export function parseCsv(text: string): string[][] {
 export interface CsvResult { proposals: Proposal[]; errors: string[]; rows: number }
 
 /**
- * Bulk import from CSV. Header: `sku` plus attribute columns ("net_price", "name@de", ...).
+ * Bulk import from CSV. Header: `sku` plus attribute columns ("net_price", "name@en", ...).
  * Empty cells mean "no change". Numbers accept a decimal comma.
  */
 export function csvImport(text: string, attributes: AttributeDef[], products: ProductState[]): CsvResult {
@@ -86,7 +86,7 @@ export function csvImport(text: string, attributes: AttributeDef[], products: Pr
     const { attributeKey, locale } = parseFeedKey(h);
     const a = attrs.get(attributeKey);
     if (!a) { errors.push(`Unknown column "${h}".`); return null; }
-    if (a.translatable && !LOCALES.includes(locale)) { errors.push(`Column "${h}" needs a locale, e.g. ${attributeKey}@de.`); return null; }
+    if (a.translatable && !LOCALES.includes(locale)) { errors.push(`Column "${h}" needs a locale, e.g. ${attributeKey}@en.`); return null; }
     if (!a.translatable && locale) { errors.push(`Column "${h}": ${attributeKey} is not translatable.`); return null; }
     return { key: feedKey(attributeKey, locale), attr: a };
   });
@@ -152,7 +152,7 @@ export function generateManualEditPr(product: ProductState, attributes: Attribut
     const { attributeKey, locale } = parseFeedKey(key);
     const attr = attrs.get(attributeKey);
     if (!attr) { errors.push(`Unknown field "${key}".`); continue; }
-    if (attr.translatable && !LOCALES.includes(locale)) { errors.push(`${attr.label} needs a language (de, en or fr).`); continue; }
+    if (attr.translatable && !LOCALES.includes(locale)) { errors.push(`${attr.label} needs a language (en, fr or es).`); continue; }
     if (!attr.translatable && locale) { errors.push(`${attr.label} is not translatable.`); continue; }
     const schema = editSchema(attr);
     if (!schema) { errors.push(`${attr.label} cannot be edited here.`); continue; }

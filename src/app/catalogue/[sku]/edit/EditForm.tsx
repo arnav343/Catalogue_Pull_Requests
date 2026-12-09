@@ -16,7 +16,7 @@ export type EditField = {
   initial: string;        // current value on main as text ("" = empty)
 };
 
-const LOCALES = ["de", "en", "fr"] as const;
+const LOCALES = ["en", "fr", "es"] as const;
 const LONG_TEXT = new Set(["description"]);
 
 /** Same idea as the server's normalisation: trim, empty = null, numbers compared numerically. */
@@ -31,7 +31,7 @@ const input = "w-full rounded-md border border-border bg-canvas px-2 py-1 font-m
 
 export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields: EditField[]; openPrs: Record<string, number[]>; error: string | null }) {
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(fields.map((f) => [f.key, f.initial])));
-  const [locale, setLocale] = useState<(typeof LOCALES)[number]>("de");
+  const [locale, setLocale] = useState<(typeof LOCALES)[number]>("en");
   const [title, setTitle] = useState("");
   const [titleTouched, setTitleTouched] = useState(false);
   const [description, setDescription] = useState("");

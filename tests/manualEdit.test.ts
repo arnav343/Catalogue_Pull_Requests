@@ -18,7 +18,7 @@ describe("generateManualEditPr", () => {
   it("produces no changes for a no-op edit", () => {
     const res = edit({
       weight_kg: String(bru.fields.weight_kg),               // same number, sent as text by the form
-      "name@de": ` ${bru.fields["name@de"]} `,                // surrounding whitespace is ignored
+      "name@en": ` ${bru.fields["name@en"]} `,                // surrounding whitespace is ignored
       colour: bru.fields.colour as string,
     });
     expect(res).toEqual({ proposals: [], errors: [] });
@@ -27,7 +27,7 @@ describe("generateManualEditPr", () => {
   it("turns only the changed fields and locales into proposals", () => {
     const res = edit({
       weight_kg: "1,25",                                       // decimal comma
-      "name@de": bru.fields["name@de"] as string,             // unchanged
+      "name@fr": bru.fields["name@fr"] as string,             // unchanged
       "name@en": "Envelopes DL, 100 pcs",                      // changed in one locale only
       pack_qty: bru.fields.pack_qty as number,                 // unchanged
     });
@@ -55,7 +55,7 @@ describe("generateManualEditPr", () => {
   it("rejects unknown fields and wrong locales", () => {
     expect(edit({ shoe_size: "42" }).errors).toEqual(['Unknown field "shoe_size".']);
     expect(edit({ name: "x" }).errors[0]).toMatch(/needs a language/);
-    expect(edit({ "weight_kg@de": 1 }).errors[0]).toMatch(/not translatable/);
+    expect(edit({ "weight_kg@en": 1 }).errors[0]).toMatch(/not translatable/);
   });
 });
 

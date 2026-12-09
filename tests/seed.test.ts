@@ -89,9 +89,9 @@ describe("seed", () => {
     const id = bySku.get(w.sku)!.id;
     expect(ds.state.get(fieldKey(id, "weight_kg"))?.lastCommitId).toBe(w.importCommitId);
     expect(ds.commits[w.importCommitId - 1].day).toBe(30);
-    expect(value(w.sku, "description@en")).toContain("Weight: 2.5 kg");
+    expect(value(w.sku, "description@en")).toContain("Weight: 0.25 kg");
     expect(value(w.sku, "description@fr")).toContain("2,5 kg");
-    expect(value(w.sku, "description@de")).toContain("0,25 kg");
-    expect(ds.state.get(fieldKey(id, "description", "en"))?.lastCommitId).toBe(w.translationCommitId);
+    expect(value(w.sku, "description@es")).toContain("2,5 kg");
+    expect(ds.state.get(fieldKey(id, "description", "es"))?.lastCommitId).toBe(w.translationCommitId);
   });
 });

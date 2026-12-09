@@ -71,7 +71,7 @@ describe("impact preview", () => {
 
 describe("CSV import", () => {
   it("parses quotes, escaped quotes, semicolons and CRLF", () => {
-    expect(parseCsv('sku,name@de\r\nA,"Binder, A4 ""wide"""\r\n')).toEqual([["sku", "name@de"], ["A", 'Binder, A4 "wide"']]);
+    expect(parseCsv('sku,name@en\r\nA,"Binder, A4 ""wide"""\r\n')).toEqual([["sku", "name@en"], ["A", 'Binder, A4 "wide"']]);
     expect(parseCsv("sku;net_price\nA;3,5\n")).toEqual([["sku", "net_price"], ["A", "3,5"]]);
   });
 
@@ -79,7 +79,7 @@ describe("CSV import", () => {
     const p = all[0];
     const res = csvImport(`sku,net_price,name,colour,bogus\n${p.sku},"7,25",,,\nNOPE-1,1,,,\n${p.sku},abc,,,\n`, ATTRIBUTES, all);
     expect(res.errors).toEqual(expect.arrayContaining([
-      'Unknown column "bogus".', 'Column "name" needs a locale, e.g. name@de.', 'Line 3: unknown SKU "NOPE-1".', 'Line 4: "abc" is not a number for net_price.',
+      'Unknown column "bogus".', 'Column "name" needs a locale, e.g. name@en.', 'Line 3: unknown SKU "NOPE-1".', 'Line 4: "abc" is not a number for net_price.',
     ]));
     expect(res.proposals).toEqual([{ productId: p.id, attributeKey: "net_price", locale: "", baseValue: p.fields.net_price, proposedValue: 7.25 }]);
   });
