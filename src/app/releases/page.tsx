@@ -71,7 +71,7 @@ export default async function ReleasesPage() {
               {evidence.length === 0 ? <p className="mt-2 text-muted">No measured release had predicted rejections yet.</p> : (
                 <ul className="mt-2 space-y-2">{evidence.map((e) => (
                   <li key={`${e.prId}${e.channel}`} className="rounded-md border border-border p-2">
-                    <div><Link className="link font-mono" href={`/pull-requests/${e.prId}?tab=results&rch=${e.channel}`}>#{e.prId}</Link> {e.title}</div>
+                    <div><Link className="link font-mono" href={e.href}>{e.label}</Link> {e.title}</div>
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                       <Badge tone="danger">predicted: {e.products} listings rejected on {names[e.channel]}</Badge>
                       <span>measured: <b className="text-danger">{pct(e.lift)}</b> of their revenue</span>

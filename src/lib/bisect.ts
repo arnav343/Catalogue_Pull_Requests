@@ -1,18 +1,23 @@
 // Bisect (pure): find the published release that most likely caused a drop in a metric.
 //
 // 1. Change point: the day with the largest significant drop between the 7-day means before and after it.
-// 2. Candidates: releases published inside the window and before the change point.
+// 2. Candidates: releases published inside the window and before the change point, plus channel contract changes
+//    that took effect in the window (two timelines: what we changed, and what the channel changed). A contract
+//    change "touches" the listings it rejected.
 // 3. Score each candidate with difference-in-differences: the drop on the products it touched, beyond what
 //    untouched (control) products in the same selection did over the same days, as a share of the total drop.
 // 4. A git-bisect-style binary search over the ordered candidates, for the step-by-step view.
 
 export interface BisectRelease {
+  /** Pull request id; for a channel contract change, minus the contract version's id (so keys stay unique). */
   prId: number;
   title: string;
   author: string;
   publishedOn: string; // YYYY-MM-DD
   productIds: number[];
   fields: string[];
+  /** Set when the candidate is a channel contract change (the channel changed its rules), not one of our releases. */
+  contract?: { id: number; channel: string; channelName: string; version: number };
 }
 
 export interface BisectInput {

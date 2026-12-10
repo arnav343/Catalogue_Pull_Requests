@@ -1,5 +1,7 @@
 import { connection } from "next/server";
 import { evaluate } from "@/lib/channels/engine";
+import Link from "next/link";
+import { activeVersions } from "@/lib/contractService";
 import { loadCatalogue, loadChannels } from "@/lib/pr/service";
 import { Badge, Box, PageHeader } from "@/components/ui";
 import { runFixit } from "@/app/agents/actions";
@@ -7,7 +9,7 @@ import { AgentButton } from "@/app/agents/AgentButton";
 
 export default async function ChannelsPage() {
   await connection();
-  const [channels, catalogue] = await Promise.all([loadChannels(), loadCatalogue()]);
+  const [channels, catalogue, versions] = await Promise.all([loadChannels(), loadCatalogue(), activeVersions()]);
   const products = [...catalogue.products.values()].filter((p) => Object.keys(p.fields).length > 0);
 
   return (
@@ -16,8 +18,10 @@ export default async function ChannelsPage() {
       <div className="space-y-4">
         {channels.map((c) => {
           const { issues } = evaluate(c, products);
+          const v = versions.get(c.key);
           return (
-            <Box key={c.key} title={<span>{c.name} <code className="ml-1 text-xs font-normal text-muted">{c.key}</code></span>}>
+            <Box key={c.key} title={<span className="flex items-center gap-2">{c.name} <code className="text-xs font-normal text-muted">{c.key}</code>
+              {v && <Link href={`/channels/${c.key}/contract`} className="ml-auto text-sm font-normal text-accent hover:underline">📜 Contract v{v.version}{v.proposed ? ` · ${v.proposed} proposed` : ""} · ODCS</Link>}</span>}>
               <div className="grid gap-px bg-border lg:grid-cols-2">
                 <div className="bg-canvas p-3">
                   <div className="mb-1 text-xs font-semibold uppercase text-muted">Mappings</div>

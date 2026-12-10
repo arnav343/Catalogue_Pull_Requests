@@ -50,6 +50,8 @@ sources (supplier / manual / rule / import) and the last commit per field.
    fix) → badge **manual fixes overwritten = 0**.
 4. **Approve & merge** (merge anyway: the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
    which is worth a follow-up with the supplier). The 3 missing SKUs are flagged, never deleted.
+5. *(+10 s)* Supplier C's v2 shows **✓ supplier caught up with 3 of your fixes**: the feed now sends the titles the
+   team corrected by hand, so there is nothing to merge, and you can tell the supplier the issue is resolved.
 
 ## 2:50 — Incident 4: why did paper revenue drop 30%? (60 s)
 
@@ -100,6 +102,26 @@ Do this **after** the five incidents, so the PR numbers above stay the same.
    supplier C's feed and suggest again: its conflicts come pre-filled **from memory** of the team's decisions.
 
 Message: *"The agent proposes, our checks verify, a person merges. That's what makes AI safe on product data."*
+
+## Bonus 2 — Incident 6: sales dropped, and it was not us (40 s)
+
+Do this **after** the Fix-it bonus.
+
+1. **Channels** → *Marketplace* → **📜 Contract v2 · ODCS**: v2 "Title limit cut from 150 to 60 characters"
+   (seller notice, effective 15 Nov 2026), badge **Tightens**, **29 listings rejected**. **⬇ ODCS v3.2 JSON** downloads
+   the contract in the open standard.
+2. Open **v2**: the change is classified `validation-constraint-changed`, *breaking* for us, and every rejected
+   listing is listed with its title length. Press **🔎 Bisect Warehouse & Operations sales around this change**, then
+   **Run bisect**.
+3. Change point **2026-11-16**, drop **−35%**. **Likely cause: Marketplace contract v2**, high confidence, explains
+   **91%** of the drop; badge *channel change, not our release*. Our 6 releases in the window explain 0–2%. There is
+   nothing to revert: **🤖 Fix with agent** shortens the titles (offline it drops parts without a number, e.g.
+   "…, black, 10 rolls" → "…, 10 rolls"), checks them, and opens a PR that restores **22 listings**. It leaves the 8
+   titles the team edited by hand alone.
+4. *(Optional)* On the contract page, **Propose change** on any rule (e.g. Shopping ads price) shows how many listings
+   it would reject *before* the channel switches it on. (Reseed afterwards.)
+
+Message: *"Two timelines: what we changed and what the channel changed. Bisect checks both."*
 
 ## 4:40 — Metrics (20 s)
 

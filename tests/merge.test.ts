@@ -63,4 +63,12 @@ describe("mergeFeed on the seeded supplier feeds", () => {
   it("supplier C v2 has the 2 small title conflicts", () => {
     expect(run("C").conflicts).toHaveLength(2);
   });
+
+  it("supplier C v2 caught up with 3 of our title fixes: no conflict, reported as caught up", () => {
+    const m = run("C");
+    expect(m.stats.caughtUp).toBe(3);
+    expect(m.caughtUp.every((c) => c.key === "name@en" && provenance.get(`${c.productId}|${c.attributeKey}|${c.locale}`) === "manual")).toBe(true);
+    expect(m.caughtUp.some((c) => m.conflicts.some((x) => x.sku === c.sku && x.key === c.key))).toBe(false);
+    expect(run("A").stats.caughtUp).toBe(0);
+  });
 });

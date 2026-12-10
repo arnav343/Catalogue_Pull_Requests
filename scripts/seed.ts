@@ -6,7 +6,8 @@ import { sql as dsql } from "drizzle-orm";
 import { db, sql } from "../src/db/client";
 import * as s from "../src/db/schema";
 import { writeCommit } from "../src/lib/commits/write";
-import { buildDataset, dayToIso, LAST_DAY, type Dataset, type SeedCommit } from "../src/lib/seed/dataset";
+import { buildDataset, channelsAt, dayToDate, dayToIso, LAST_DAY, type Dataset, type SeedCommit } from "../src/lib/seed/dataset";
+import { diffRules } from "../src/lib/contracts";
 import { generateSales } from "../src/lib/seed/sales";
 import { feedKey, formatValue } from "../src/lib/values";
 import { applyCommit, type StateMap } from "../src/lib/commits/replay";
@@ -22,7 +23,7 @@ function chunk<T>(items: T[], size = BATCH): T[][] {
 }
 
 async function reset() {
-  await db.execute(dsql`TRUNCATE agent_runs, bisect_runs, releases, sales_daily, supplier_feed_rows, supplier_feeds, channel_rules, channel_mappings,
+  await db.execute(dsql`TRUNCATE channel_contracts, agent_runs, bisect_runs, releases, sales_daily, supplier_feed_rows, supplier_feeds, channel_rules, channel_mappings,
     channels, pr_changes, pull_requests, field_state, changes, commits, products, attributes RESTART IDENTITY CASCADE`);
 }
 
@@ -71,6 +72,16 @@ async function main() {
     await db.insert(s.channelMappings).values(ch.mappings.map((m) => ({ channelId: row.id, ...m })));
     await db.insert(s.channelRules).values(ch.rules.map((r) => ({ channelId: row.id, ...r })));
   }
+  // every version of every channel's contract; the latest one per channel is active (its rules are in channel_rules)
+  for (const c of ds.contracts) {
+    const prev = ds.contracts.filter((k) => k.channel === c.channel && k.version < c.version).at(-1);
+    const latest = !ds.contracts.some((k) => k.channel === c.channel && k.version > c.version);
+    await db.insert(s.channelContracts).values({
+      channelId: channelIds[c.channel], version: c.version, status: latest ? "active" : "superseded", title: c.title, source: c.source, author: c.author,
+      rules: c.rules, changes: prev ? diffRules(prev.rules, c.rules) : [], affectedProductIds: c.affectedProductIds,
+      createdAt: dayToDate(c.day, -60 * 24 * 3), effectiveAt: dayToDate(c.day), decidedBy: c.version > 1 ? "Lena" : null,
+    });
+  }
 
   for (const c of ds.commits) await seedCommit(c);
   await storeHistoricalImpact(ds);
@@ -98,7 +109,7 @@ async function storeHistoricalImpact(ds: Dataset) {
     if (c.id > 1) {
       const catalogue = productsFromState(state, ds.products);
       const proposals = c.changes.map((ch) => ({ productId: ch.productId, attributeKey: ch.attributeKey, locale: ch.locale, baseValue: ch.oldValue, proposedValue: ch.newValue }));
-      const impact = computeImpact(ds.channels, catalogue, proposals);
+      const impact = computeImpact(channelsAt(ds, c.day), catalogue, proposals);
       const summary = summarizeImpact(impact, { manualOverwritten: countManualOverwrites(proposals, provenanceFromState(state), c.authorType) });
       await db.update(s.pullRequests).set({ impactSummary: summary }).where(dsql`${s.pullRequests.mergeCommitId} = ${c.id}`);
     }
@@ -132,7 +143,8 @@ Supplier A's v2 changes the same fields, so a naive import would overwrite all 2
 ${i.supplierMerge.conflictFields.map((f) => `| ${f.sku} | ${f.field} |`).join("\n")}
 
 Feed v2 also brings ~70 clean price updates, 25 image-count updates, 5 new SKUs (KUG-2001…2005) and drops 3 SKUs (flag only, never delete).
-Supplier C's v2 has 2 small conflicts on titles fixed on day 82; supplier B's v2 has none.
+Supplier C's v2 has 2 small conflicts on titles fixed on day 82, and it adopted 3 other title fixes from that day exactly
+("supplier caught up with your fix": nothing to merge); supplier B's v2 has none.
 
 ## 2. Value rename "${i.valueRename.from}" → "${i.valueRename.to}" empties the colour filter in 3 B2B shop categories (PR preview demo, M1)
 
@@ -161,6 +173,15 @@ Products: ${i.categoryRemap.skus.join(", ")}
 - ${line(i.wrongWeight.translationCommitId)} regenerated the French and Spanish descriptions and copied "2,5 kg" into them
 - The PDF catalogue renders \`weight_kg\` directly, so it shows 2.5 kg too; the English description still says 0.25 kg
 - Blame on the PDF weight or the fr/es description must lead to commit #${i.wrongWeight.importCommitId}
+
+## 6. The marketplace cut its title limit to ${i.titleLimit.to} characters on day ${i.titleLimit.day} (contract + two-timeline bisect demo)
+
+Not one of our releases: the marketplace changed its contract. Marketplace contract **v${i.titleLimit.version}** (effective ${dayToIso(i.titleLimit.day)})
+cuts the title limit from ${i.titleLimit.from} to ${i.titleLimit.to} characters. ${i.titleLimit.skus.length} listings were rejected and stop selling on the marketplace from day
+${i.titleLimit.day + 1} (${dayToIso(i.titleLimit.day + 1)}), 24 of them thermal transfer ribbons: marketplace revenue in \`${i.titleLimit.topCategory}\` drops ~35%. Bisect over that category must rank the
+contract change first, ahead of our releases in the same window. These listings still fail the marketplace today (Fix-it agent demo).
+
+Products: ${i.titleLimit.skus.join(", ")}
 
 ## Pre-existing issues (present before any demo PR, on purpose)
 

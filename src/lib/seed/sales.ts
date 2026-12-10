@@ -1,6 +1,7 @@
 // 90 days of daily sales per product × selling channel, with weekly seasonality and noise.
 // Incident 4: products remapped out of the marketplace taxonomy on day 62 stop selling on the
 // marketplace from day 63. Their share is calibrated to ~30% of their top category's marketplace revenue.
+// Incident 6: listings rejected by the marketplace's 60-character title limit (day 74) stop selling there from day 75.
 import { Rng, round2 } from "./rng";
 import { SELLING_CHANNELS, type ChannelKey } from "./channels";
 import { LAST_DAY, dayToIso, type Dataset } from "./dataset";
@@ -21,6 +22,7 @@ export function generateSales(ds: Dataset, seed = 7): SalesRow[] {
   const rng = new Rng(seed);
   const { products, incidents } = ds;
   const remapped = new Set(incidents.categoryRemap.skus);
+  const titleOff = new Map(incidents.titleLimit.delisted.map((d) => [d.productId, (day: number) => day >= d.fromDay && (d.toDay === null || day < d.toDay)]));
   const price = (id: number, ch: string) => {
     const p = products[id - 1];
     return (ch === "b2b_shop" ? p.values.net_price : p.values.list_price) as number;
@@ -45,8 +47,12 @@ export function generateSales(ds: Dataset, seed = 7): SalesRow[] {
       for (const p of products) {
         const delisted = ch === "marketplace" && remapped.has(p.sku) && day >= incidents.categoryRemap.day + 1;
         const lambda = delisted ? 0 : demand[p.id - 1] * SHARE[ch] * WEEKLY[ch][weekday] * Math.exp(rng.normal(0, 0.15));
-        const units = rng.poisson(lambda);
-        dayRows.push({ date, productId: p.id, channel: ch, units, revenue: round2(units * price(p.id, ch)), rank: delisted ? null : 0 });
+        // incident 6: listings rejected by the marketplace's new title limit. Units are drawn first and then zeroed,
+        // so the random stream (and every other sales row) stays exactly as it was before this incident existed.
+        const rejected = ch === "marketplace" && (titleOff.get(p.id)?.(day) ?? false);
+        const drawn = rng.poisson(lambda);
+        const units = rejected ? 0 : drawn;
+        dayRows.push({ date, productId: p.id, channel: ch, units, revenue: round2(units * price(p.id, ch)), rank: delisted || rejected ? null : 0 });
       }
       if (ch === "marketplace") {
         // daily rank within each category leaf (1 = best seller); delisted products have no rank

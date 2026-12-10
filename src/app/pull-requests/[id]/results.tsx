@@ -60,6 +60,7 @@ export function ResultsTab({ prId, data, impact, names, selected }: {
 }) {
   if (!data) return <EmptyState title="No results yet">Results appear once the pull request is merged and published as a release.</EmptyState>;
   const { readout: r, groups, overlaps, release } = data;
+  const channelChanges = data.channelChanges.filter((c) => c.products > 0);
   const { verdict, channel: main } = overallVerdict(r);
   const sel = r.channels.find((c) => c.channel === selected) ?? main ?? r.channels[0];
   const others = r.channels.filter((c) => c !== main);
@@ -141,6 +142,9 @@ export function ResultsTab({ prId, data, impact, names, selected }: {
             <Check ok={!overlaps.length}>
               <b>Other releases:</b> {overlaps.length ? <>some changed products were changed again while being measured: {overlaps.map((o, i) => <span key={o.prId}>{i ? ", " : ""}<Link className="link" href={`/pull-requests/${o.prId}`}>#{o.prId}</Link> ({o.products} on {o.date.slice(5)})</span>)}.</> : "no other release changed these products while they were measured."}
             </Check>
+            {channelChanges.length > 0 && (
+              <Check ok><b>Channel rule changes:</b> {channelChanges.map((c, i) => <span key={c.href}>{i ? ", " : ""}<Link className="link" href={c.href}>{c.label}</Link> (effective {c.date.slice(5)}, {c.products} of the changed products)</span>)} rejected listings in this window for reasons that are not this release: those listings are left out of both groups.</Check>
+            )}
             <Check ok><b>Several channels at once:</b> intervals are adjusted for checking {r.tests} channels, so one lucky channel does not raise a false alarm.</Check>
           </ul>
         </Box>
@@ -220,7 +224,7 @@ export function RevenueAtRisk({ risks, names, dataTo }: { risks: ChannelRisk[]; 
           ))}
         </ul>
         <p className="text-xs text-muted">
-          {loss && ev.length ? <>Learned from {ev.length} past release{ev.length === 1 ? "" : "s"} where the preview predicted rejected listings: they lost {pctAbs(loss.value)} of that revenue ({ev.map((x, i) => <span key={`${x.prId}${x.channel}`}>{i ? ", " : ""}<Link className="link" href={`/pull-requests/${x.prId}?tab=results&rch=${x.channel}`}>#{x.prId}</Link> on {names[x.channel] ?? x.channel}: {pct(x.lift)}</span>)}).</>
+          {loss && ev.length ? <>Learned from {ev.length} past release{ev.length === 1 ? "" : "s"} where the preview predicted rejected listings: they lost {pctAbs(loss.value)} of that revenue ({ev.map((x, i) => <span key={`${x.prId}${x.channel}`}>{i ? ", " : ""}<Link className="link" href={x.href}>{x.label}</Link> on {names[x.channel] ?? x.channel}: {pct(x.lift)}</span>)}).</>
             : <>No past release has measured what rejected listings cost yet, so this assumes the full revenue is lost.</>}
         </p>
       </div>

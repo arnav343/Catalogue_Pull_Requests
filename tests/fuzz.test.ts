@@ -41,9 +41,10 @@ describe("fuzz", () => {
     expect(adsMap("promo_10")!.withPr).toBeLessThanOrEqual(report.sampled - alreadyBroken);
   });
 
-  it("marks general channel requirements as risks that do not depend on the PR, and harmless variants as passing", () => {
+  it("marks general channel requirements as risks that do not depend on the PR", () => {
     expect(byId.get("no_gtin")).toMatchObject({ verdict: "risk", findings: [expect.objectContaining({ channel: "marketplace", withPr: 40, withoutPr: 40 })] });
-    expect(byId.get("special_chars")!.verdict).toBe("pass");
+    // since the marketplace's 60-character title limit (incident 6), appending text to a name is a general risk too
+    expect(byId.get("special_chars")).toMatchObject({ verdict: "risk", findings: [expect.objectContaining({ channel: "marketplace", rule: "Title must be at most 60 characters" })] });
   });
 
   it("finds nothing PR-specific for a change that does not touch the fields a scenario stresses", () => {

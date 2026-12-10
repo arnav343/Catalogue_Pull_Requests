@@ -20,9 +20,13 @@ export interface ReleaseInfo {
   impactSummary: ImpactSummary | null;
 }
 
+/** A channel contract version that took effect: the channel changed its rules and rejected these listings. */
+export interface ContractChange { id: number; channel: string; channelName: string; version: number; title: string; date: string; products: number[] }
+
 interface Context {
   matrix: SalesMatrix;
   releases: ReleaseInfo[];
+  contracts: ContractChange[];
   categoryOf: Map<number, string>;
   allProducts: number[];
 }
@@ -59,7 +63,7 @@ export function loadSalesMatrix(): Promise<SalesMatrix> {
 }
 
 async function loadContext(): Promise<Context> {
-  const [matrix, releases, cats, prods] = await Promise.all([
+  const [matrix, releases, cats, prods, contracts] = await Promise.all([
     loadSalesMatrix(),
     db.execute<{ pr_id: number; title: string; kind: string; date: string; products: number[]; old_categories: Record<string, unknown>; impact_summary: ImpactSummary | null }>(sql`
       select pr.id as pr_id, pr.title, pr.kind::text as kind, to_char(r.published_at, 'YYYY-MM-DD') as date, pr.impact_summary,
@@ -69,16 +73,23 @@ async function loadContext(): Promise<Context> {
       group by pr.id, r.published_at order by r.published_at, pr.id`),
     db.execute<{ product_id: number; category: string | null }>(sql`select product_id, value #>> '{}' as category from field_state where attribute_key = 'category_path' and locale = ''`),
     db.execute<{ id: number }>(sql`select id from products order by id`),
+    db.execute<{ id: number; channel: string; channel_name: string; version: number; title: string; date: string; products: number[] }>(sql`
+      select cc.id, c.key::text as channel, c.name as channel_name, cc.version, cc.title, to_char(cc.effective_at, 'YYYY-MM-DD') as date, cc.affected_product_ids as products
+      from channel_contracts cc join channels c on c.id = cc.channel_id
+      where cc.version > 1 and cc.status in ('active', 'superseded') and cc.effective_at is not null and jsonb_array_length(cc.affected_product_ids) > 0
+      order by cc.effective_at`),
   ]);
   return {
     matrix,
     releases: releases.map((r) => ({ prId: r.pr_id, title: r.title, kind: r.kind, date: r.date, products: r.products.map(Number), oldCategories: r.old_categories ?? {}, impactSummary: r.impact_summary })),
     categoryOf: new Map(cats.map((c) => [c.product_id, c.category ?? ""])),
     allProducts: prods.map((p) => p.id),
+    contracts: contracts.map((c) => ({ id: c.id, channel: c.channel, channelName: c.channel_name, version: c.version, title: c.title, date: c.date, products: c.products.map(Number) })),
   };
 }
 
 export interface Overlap { prId: number; title: string; date: string; products: number }
+export interface ChannelChangeOverlap { label: string; href: string; date: string; products: number }
 
 export interface ReleaseReadout {
   release: ReleaseInfo;
@@ -86,7 +97,12 @@ export interface ReleaseReadout {
   groups: Groups;
   /** Other releases that changed some of the same products while this one was being measured. */
   overlaps: Overlap[];
+  /** Channel rule changes in the window: the listings they rejected are left out of both groups. */
+  channelChanges: ChannelChangeOverlap[];
 }
+
+const contractLabel = (c: ContractChange) => `${c.channelName} contract v${c.version}`;
+const contractHref = (c: ContractChange) => `/channels/${c.channel}/contract/${c.version}`;
 
 function measureRelease(ctx: Context, release: ReleaseInfo, treated = release.products, channel?: string): ReleaseReadout {
   const categoryOf = new Map(ctx.categoryOf);
@@ -96,11 +112,20 @@ function measureRelease(ctx: Context, release: ReleaseInfo, treated = release.pr
   // products other releases changed inside the analysis window (releases before the first sales day do not matter)
   const others = ctx.releases.filter((r) => r.prId !== release.prId && r.date >= from && r.date <= to && r.date >= dataFrom);
   const busy = new Set(others.flatMap((r) => r.products));
+  // a channel rule change rejects listings for reasons that are not this release: keep those products out of both groups
+  // (a rule change after the last day of sales cannot have touched the sales being measured)
+  const dataTo = ctx.matrix.days.at(-1) ?? "";
+  const contracts = ctx.contracts.filter((c) => -c.id !== release.prId && c.date >= from && c.date <= to && c.date >= dataFrom && c.date <= dataTo);
+  const ruled = new Set(contracts.flatMap((c) => c.products));
+  for (const id of ruled) busy.add(id);
+  const own = new Set(treated);
+  const channelChanges = contracts.map((c) => ({ label: contractLabel(c), href: contractHref(c), date: c.date, products: c.products.filter((id) => own.has(id)).length }));
+  if (ruled.size) treated = treated.filter((id) => !ruled.has(id));
   const groups = chooseGroups({ treated, categoryOf, allProducts: ctx.allProducts, busy });
   const treatedSet = new Set(treated);
   const overlaps = others.filter((r) => r.date > release.date).map((r) => ({ prId: r.prId, title: r.title, date: r.date, products: r.products.filter((id) => treatedSet.has(id)).length })).filter((o) => o.products > 0);
   const sales = channel ? new Map([[channel, ctx.matrix.sales.get(channel) ?? new Map()]]) : ctx.matrix.sales;
-  return { release, readout: readout({ days: ctx.matrix.days, sales, releaseDate: release.date, groups }), groups, overlaps };
+  return { release, readout: readout({ days: ctx.matrix.days, sales, releaseDate: release.date, groups }), groups, overlaps, channelChanges };
 }
 
 /** Readout of one merged pull request, or null when it has no release (not merged). */
@@ -110,7 +135,11 @@ export async function prReadout(prId: number): Promise<ReleaseReadout | null> {
   return release ? measureRelease(ctx, release) : null;
 }
 
-export interface RejectionEvidence { prId: number; title: string; channel: string; products: number; verdict: Verdict; lift: number; lo: number; hi: number; se: number }
+export interface RejectionEvidence {
+  prId: number; title: string; channel: string; products: number; verdict: Verdict; lift: number; lo: number; hi: number; se: number;
+  /** Short name and link: "#28" for a release, "Marketplace contract v2" for a channel rule change. */
+  label: string; href: string;
+}
 
 /**
  * What happened to sales when the impact preview predicted rejected listings: for every release that rejected listings,
@@ -127,8 +156,18 @@ async function rejectionEvidence(ctx: Context): Promise<RejectionEvidence[]> {
       const ch = m.readout.channels[0];
       const e = ch?.headline?.effect;
       if (!e || !usable(ch)) continue;
-      out.push({ prId: release.prId, title: release.title, channel: c.key, products: c.listingsRejected.length, verdict: ch.verdict, lift: e.lift, lo: e.lo, hi: e.hi, se: e.se });
+      out.push({ prId: release.prId, title: release.title, channel: c.key, products: c.listingsRejected.length, verdict: ch.verdict, lift: e.lift, lo: e.lo, hi: e.hi, se: e.se,
+        label: `#${release.prId}`, href: `/pull-requests/${release.prId}?tab=results&rch=${c.key}` });
     }
+  }
+  // the channel's own rule changes are evidence too: the listings a new rule rejected, on that channel
+  for (const c of ctx.contracts) {
+    if (!ctx.matrix.sales.has(c.channel)) continue;
+    const pseudo: ReleaseInfo = { prId: -c.id, title: c.title, kind: "channel_contract", date: c.date, products: c.products, oldCategories: {}, impactSummary: null };
+    const ch = measureRelease(ctx, pseudo, c.products, c.channel).readout.channels[0];
+    const e = ch?.headline?.effect;
+    if (!e || !usable(ch)) continue;
+    out.push({ prId: -c.id, title: c.title, channel: c.channel, products: c.products.length, verdict: ch.verdict, lift: e.lift, lo: e.lo, hi: e.hi, se: e.se, label: contractLabel(c), href: contractHref(c) });
   }
   return out;
 }

@@ -187,14 +187,25 @@ export function splitSentences(text: string): string[] {
 
 /**
  * Drops sentences from the end until the text fits. Keeps the first sentence (the product name) and every
- * sentence that carries a fact (the weight or pack quantity). Returns null when it cannot fit.
+ * sentence that carries a fact (the weight or pack quantity). A single-phrase text (a title) is shortened the same
+ * way by clauses (split at commas and dashes), keeping the first clause and every clause with a number. Returns null when it
+ * cannot fit.
  */
 export function shortenToFit(target: RewriteTarget, max: number): string | null {
   const sentences = splitSentences(target.current);
   const factNumbers = [target.facts.weightKg, target.facts.packQty].filter((x): x is number => x !== null).map(String);
-  const required = sentences.map((s, i) => i === 0 || numbersIn(s).some((n) => factNumbers.includes(n)));
-  const keep = sentences.map(() => true);
-  const text = () => sentences.filter((_, i) => keep[i]).join(" ");
-  for (let i = sentences.length - 1; i >= 0 && text().length > max; i--) if (!required[i]) keep[i] = false;
+  const bySentence = dropParts(sentences, sentences.slice(1).map(() => " "), (s, i) => i === 0 || numbersIn(s).some((n) => factNumbers.includes(n)), max);
+  if (bySentence !== null || sentences.length > 1) return bySentence;
+  // a title: clauses separated by commas or a dash ("…, black, 10 rolls", "… – Professional quality")
+  const tokens = target.current.trim().split(/(,\s+|\s+[–—-]\s+)/);
+  const parts = tokens.filter((_, i) => i % 2 === 0), seps = tokens.filter((_, i) => i % 2 === 1);
+  return parts.length > 1 ? dropParts(parts, seps, (c, i) => i === 0 || numbersIn(c).length > 0, max) : null;
+}
+
+/** Drops parts from the end (never a required one) until the text fits; seps[i] joins parts[i] and parts[i + 1]. */
+function dropParts(parts: string[], seps: string[], required: (part: string, i: number) => boolean, max: number): string | null {
+  const keep = parts.map(() => true);
+  const text = () => parts.reduce((out, p, i) => (!keep[i] ? out : out ? `${out}${seps[i - 1] ?? " "}${p}` : p), "");
+  for (let i = parts.length - 1; i >= 0 && text().length > max; i--) if (!required(parts[i], i)) keep[i] = false;
   return text().length <= max ? text() : null;
 }

@@ -172,6 +172,29 @@ export const channelRules = pgTable("channel_rules", {
   description: text("description").notNull(),
 });
 
+/**
+ * Versions of a channel's rules: the channel's contract with our catalogue. Exactly one version per channel is active
+ * (its rules are copied into channel_rules). A change made by the channel (e.g. a marketplace seller notice) is
+ * recorded as a new version: proposed first, with its impact on our listings, then accepted.
+ */
+export const contractStatus = pgEnum("contract_status", ["proposed", "active", "superseded", "rejected"]);
+export const channelContracts = pgTable("channel_contracts", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  channelId: integer("channel_id").notNull().references(() => channels.id),
+  version: integer("version").notNull(),
+  status: contractStatus("status").notNull(),
+  title: text("title").notNull(),
+  source: text("source"),                     // where the change came from, e.g. the channel's seller notice
+  author: text("author").notNull(),
+  rules: jsonb("rules").$type<import("@/lib/channels/engine").RuleDef[]>().notNull(),
+  changes: jsonb("changes").$type<import("@/lib/contracts").RuleChange[]>().notNull().default([]),
+  // listings this version rejected (no errors before, errors after) when it took effect, or would reject if proposed
+  affectedProductIds: jsonb("affected_product_ids").$type<number[]>().notNull().default([]),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  effectiveAt: timestamp("effective_at", { withTimezone: true }),
+  decidedBy: text("decided_by"),
+}, (t) => [uniqueIndex("channel_contracts_version_idx").on(t.channelId, t.version)]);
+
 export const supplierFeeds = pgTable("supplier_feeds", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   supplier: text("supplier").notNull(),

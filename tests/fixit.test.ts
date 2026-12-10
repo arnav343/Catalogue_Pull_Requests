@@ -98,3 +98,31 @@ describe("rewrite checks", () => {
     expect(c.missing).toHaveLength(3);
   });
 });
+
+describe("offline fallback on the marketplace's new 60-character title limit (incident 6)", () => {
+  const d = run("marketplace", /Title must be at most 60/);
+
+  it("shortens every rejected title by dropping clauses without a number, and the checks pass", () => {
+    expect(d.kind).toBe("rewrite_text");
+    if (d.kind !== "rewrite_text") return;
+    // every rejected title is either rewritten or left alone because the team fixed it by hand
+    expect(d.targets.length).toBeGreaterThan(20);
+    expect(d.skippedManual.length).toBeGreaterThan(0);
+    expect(d.targets.length + d.skippedManual.length).toBeGreaterThanOrEqual(ds.incidents.titleLimit.skus.length);
+    const rewrites = d.targets.map((x) => ({ sku: x.sku, text: shortenToFit(x, d.max)! }));
+    for (const [i, r] of rewrites.entries()) {
+      expect(r.text.length).toBeLessThanOrEqual(60);
+      expect(numbersIn(r.text)).toEqual(numbersIn(d.targets[i].current));
+    }
+    const c = checkRewrites({ channels: ds.channels, catalogue, diagnosis: d, rewrites });
+    expect(c.ok).toBe(true);
+    expect(c.impact.newErrors).toBe(0);
+    expect(c.impact.fixedErrors).toBeGreaterThanOrEqual(d.targets.length);
+  });
+
+  it("keeps the first clause and returns null when nothing can be dropped", () => {
+    const t = { productId: 1, sku: "X", current: "Workline thermal transfer ribbon 110 mm x 300 m, black, 10 rolls", facts: { weightKg: null, packQty: 10 } };
+    expect(shortenToFit(t, 60)).toBe("Workline thermal transfer ribbon 110 mm x 300 m, 10 rolls");
+    expect(shortenToFit({ ...t, current: "A very long single clause title without any comma in it at all, really" }, 20)).toBeNull();
+  });
+});

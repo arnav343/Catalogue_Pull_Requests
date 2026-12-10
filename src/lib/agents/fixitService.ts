@@ -7,7 +7,7 @@ import * as s from "@/db/schema";
 import { evaluate } from "../channels/engine";
 import { createPullRequest, loadCatalogue, loadChannels } from "../pr/service";
 import { feedKey, fieldKey, formatValue, normalizeValue } from "../values";
-import { checkRewrites, diagnose, shortenToFit, type Diagnosis, type FieldOrigin, type RewriteCheck } from "./fixit";
+import { checkRewrites, diagnose, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin, type RewriteCheck } from "./fixit";
 import { agentClient, agentModel, runToolLoop, StepLog, type AnyTool } from "./runtime";
 
 export const FIXIT_AUTHOR = "Fix-it agent";
@@ -214,9 +214,14 @@ async function rewriteAndOpen(ctx: {
     const text = shortenToFit(t, d.max);
     if (text === null) { log.add("error", `${t.sku}: cannot shorten without losing facts`); continue; }
     const dropped = t.current.length - text.length;
-    rewrites.push({ sku: t.sku, text, reason: `removed ${dropped} characters of closing sentences; name, pack quantity and weight kept` });
+    rewrites.push({ sku: t.sku, text, reason: splitSentences(t.current).length > 1
+      ? `removed ${dropped} characters of closing sentences; name, pack quantity and weight kept`
+      : (() => {
+        const gone = t.current.split(/,\s+|\s+[–—-]\s+/).filter((c, i) => i > 0 && !text.includes(c));
+        return `removed ${dropped} characters: dropped ${gone.length === 1 ? "a part" : "parts"} without a number (“${gone.join("”, “")}”); every number kept`;
+      })() });
   }
-  log.add("tool", "Proposes rewrites (offline method: drop closing sentences without facts)", rewrites.map((r) => `${r.sku} (${r.text.length} chars): ${r.text}`).join("\n\n"));
+  log.add("tool", "Proposes rewrites (offline method: drop closing sentences, or title clauses, without facts)", rewrites.map((r) => `${r.sku} (${r.text.length} chars): ${r.text}`).join("\n\n"));
   const first = check(rewrites);
   log.add("check", first.ok ? "Checks passed" : "Checks found problems", describeCheck(first), first.impact);
   if (!first.ok) return { prId: null, fixed: 0, tokensIn: 0, tokensOut: 0 };

@@ -2,7 +2,8 @@
 
 **GitHub for product data.** Every catalogue change is a commit, reviewed as a pull request with a per-channel
 impact preview before it is published; supplier feeds are merged three ways so manual fixes survive; bisect finds
-the release behind a sales drop; blame traces a wrong value back to the commit that introduced it.
+the release behind a sales drop (or the channel rule change, when it was not us); blame traces a wrong value back to
+the commit that introduced it.
 
 - 5-minute walkthrough: [docs/demo-script.md](docs/demo-script.md)
 - Planted demo incidents and their IDs: [docs/demo-data.md](docs/demo-data.md)
@@ -17,7 +18,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000
-npm test        # 111 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 124 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -38,10 +39,11 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Single product edit | Edit any field of one product (all languages) in a form; changed fields highlighted, warning if an open PR already changes the field; creates a `manual_edit` PR that goes through the same preview and merge. Merged edits count as manual fixes, so supplier merges protect them | product page → *Edit*, or `/pull-requests/new` |
 | Impact preview | Per channel: new/fixed errors, listings rejected or restored, filters that go empty; product-by-product diff with channel output before → after; merge, reject, or merge without the breaking products | `/pull-requests/[id]` |
 | Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`src/lib/fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
-| Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged | `/supplier-feeds` |
+| Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged. When a new feed sends exactly a value the team fixed by hand, it is reported as **"supplier caught up with your fix"** | `/supplier-feeds` |
+| Channel contracts | Each channel's rules are a versioned contract, exportable as **ODCS v3.2** JSON (Open Data Contract Standard). When a channel announces a rule change, record it as a proposal: every change is classified (tightens / loosens, breaking for us or not, rule IDs after datacontract-cli's model) and the page lists exactly which listings it would reject on today's catalogue, before it takes effect. Accept makes it the channel's rules; history shows what each version rejected (`contracts.ts`) | `/channels/[key]/contract` |
 | Revert | Every merged PR has *Revert*: opens a new PR restoring the values from before the merge, with its own impact preview. Fields changed again since are left alone (listed in the PR description); an already-open revert is reused | `/pull-requests/[id]` (merged) |
 | Release results | Every merged PR measured like an experiment: per channel, the products it changed against comparable untouched products in the same category, before vs after (difference-in-differences on revenue, delta-method intervals with Student's t, adjusted for 3 channels). A verdict needs 14 days of sales and a passed placebo test; it is set next to what the impact preview predicted. *Release results* lists every release, a prediction check and a release memory (typical effect per kind of change, random-effects pooled). Open PRs that would reject listings show **revenue at risk**, priced from what rejected listings cost before (`readout.ts`) | PR → *Results* tab, `/releases` |
-| Bisect | Change-point detection + difference-in-differences ranking of releases + git-bisect view; one-click revert PR for the culprit | `/bisect` |
+| Bisect | Change-point detection + difference-in-differences ranking of releases + git-bisect view; one-click revert PR for the culprit. **Two timelines**: channel contract changes are candidates next to our releases, so when the channel changed its rules the answer is "not us" (with the rejected listings and Fix-it) instead of a wrong revert | `/bisect` |
 | Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
 | Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
 | Product images | Every product has a main photo (`image_url`, a normal versioned field): thumbnails in the catalogue, PR diffs and supplier conflicts show old vs new picture, the edit form previews a new URL | catalogue, product page, PRs |

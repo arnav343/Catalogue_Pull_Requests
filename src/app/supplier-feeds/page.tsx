@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { listFeeds, previewFeedMerge } from "@/lib/merge/service";
 import { naiveOverwrites } from "@/lib/merge/threeWay";
 import { Badge, Box, PageHeader, fmtDate } from "@/components/ui";
+import { formatValue } from "@/lib/values";
 import { createFeedPr } from "../pull-requests/actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -37,11 +38,21 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                         <Badge tone="accent">{m.stats.updates} clean updates</Badge>
                         <Badge tone={m.stats.conflicts ? "attention" : "success"}>{m.stats.conflicts} conflicts</Badge>
                         <Badge>{m.stats.keptOurs} unchanged by supplier</Badge>
+                        {m.stats.caughtUp > 0 && <Badge tone="success">✓ supplier caught up with {m.stats.caughtUp} of your fixes</Badge>}
                         {m.additions.length > 0 && <Badge tone="accent">{m.additions.length} new SKUs</Badge>}
                         {m.missing.length > 0 && <Badge tone="danger">{m.missing.length} SKUs missing (flag only, never deleted): {m.missing.join(", ")}</Badge>}
                         <Badge tone="danger">✕ a plain import would overwrite {naiveOverwrites(m)} manual fixes</Badge>
                         <Badge tone="success">✓ three-way merge overwrites 0</Badge>
                       </div>
+                    )}
+                    {m && m.caughtUp.length > 0 && (
+                      <details className="mt-1 text-xs">
+                        <summary className="cursor-pointer text-accent">Fixes the supplier now sends itself ({m.caughtUp.length})</summary>
+                        <ul className="mt-1 space-y-0.5">{m.caughtUp.map((c) => (
+                          <li key={`${c.sku}${c.key}`}><Link className="link font-mono" href={`/catalogue/${c.sku}`}>{c.sku}</Link> <span className="text-muted">{c.key}:</span> {formatValue(c.theirs)}</li>
+                        ))}</ul>
+                        <p className="mt-1 text-muted">Your fix was right: the supplier corrected its own data. Report it back to them as resolved.</p>
+                      </details>
                     )}
                   </div>
                   <div className="text-right">

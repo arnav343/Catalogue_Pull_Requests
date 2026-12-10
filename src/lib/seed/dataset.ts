@@ -4,7 +4,9 @@
 // into freshly truncated tables, so the database ids match.
 import { Rng, round2 } from "./rng";
 import { ATTRIBUTES, LEAVES, LOCALES, SUPPLIER_FIELDS, UNMAPPED_REMAP_PATH, generateProducts, productDescription, type GeneratedProduct } from "./catalogue";
-import { CHANNELS } from "./channels";
+import { CHANNELS, type ChannelDef, type ChannelKey, type RuleDef } from "./channels";
+import { evaluate } from "../channels/engine";
+import { productsFromState } from "../channels/state";
 import { applyCommit, type ChangeInput, type ChangeRecord, type StateMap } from "../commits/replay";
 import { NO_LOCALE, feedKey, fieldKey, parseFeedKey, type AuthorType, type Value } from "../values";
 
@@ -45,6 +47,25 @@ export interface Incidents {
   categoryRemap: { commitId: number; day: number; from: string; to: string; skus: string[]; topCategory: string; harmlessCommitIds: number[] };
   wrongWeight: { sku: string; correct: number; wrong: number; importCommitId: number; translationCommitId: number };
   preExisting: { missingGtinSkus: string[]; longDescriptionSkus: string[] };
+  /** Incident 6: a channel contract change (not one of our releases) that rejected listings. */
+  titleLimit: {
+    channel: ChannelKey; version: number; day: number; from: number; to: number; skus: string[]; topCategory: string;
+    /** Days on which each affected product is not listed: from the day after the change until its title fits again. */
+    delisted: Array<{ productId: number; fromDay: number; toDay: number | null }>;
+  };
+}
+
+/** One version of a channel's rules (its contract with us), effective from `day`. */
+export interface SeedContract {
+  channel: ChannelKey;
+  version: number;
+  day: number;
+  author: string;
+  title: string;
+  source: string;
+  rules: RuleDef[];
+  /** Products whose listing the new version rejected (no errors before, errors after) on that day. */
+  affectedProductIds: number[];
 }
 
 export interface Dataset {
@@ -52,9 +73,20 @@ export interface Dataset {
   products: GeneratedProduct[];
   commits: SeedCommit[];
   feeds: SeedFeed[];
-  channels: typeof CHANNELS;
+  /** Channel definitions with the latest contract version of each channel (what is live now). */
+  channels: ChannelDef[];
+  /** Every contract version, oldest first: v1 for each channel at onboarding, later changes made by the channels. */
+  contracts: SeedContract[];
   state: StateMap;
   incidents: Incidents;
+}
+
+/** Channel definitions as they were on `day` (rules of the contract versions in effect). */
+export function channelsAt(ds: Pick<Dataset, "contracts">, day: number): ChannelDef[] {
+  return CHANNELS.map((c) => {
+    const v = ds.contracts.filter((k) => k.channel === c.key && k.day <= day).at(-1);
+    return v ? { ...c, rules: v.rules } : c;
+  });
 }
 
 class Builder {
@@ -247,8 +279,30 @@ export function buildDataset(seed = SEED): Dataset {
   }, [], []);
   const feedCv2 = v2(feedCv1, (rows) => {
     for (const p of cNameFix.slice(0, 2)) rows.get(p.sku)!["name@en"] = `${rows.get(p.sku)!["name@en"]} NEW`;
+    // the supplier adopted 3 of the team's fixes: same value as ours, so nothing to merge ("caught up")
+    for (const p of cNameFix.slice(2, 5)) rows.get(p.sku)!["name@en"] = b.get(p, "name@en");
     for (const p of rng.sample(bySupplier("C"), 15)) { const r = rows.get(p.sku)!; r.net_price = pct(r.net_price, rng.float(1.0, 1.05)); }
   }, [], []);
+
+  // ---- Incident 6: on day 74 the marketplace cuts its title limit from 150 to 60 characters ----
+  // Not a change we made: the channel changed its contract. Listings with longer titles are rejected from day 75
+  // until their title fits again (no later commit shortens them, so they stay rejected).
+  const TITLE_DAY = 74, TITLE_MAX = 60;
+  const contracts: SeedContract[] = CHANNELS.map((c) => ({ channel: c.key, version: 1, day: 0, author: "Channel onboarding", title: `${c.name} requirements at onboarding`, source: "Channel documentation", rules: c.rules, affectedProductIds: [] }));
+  const market = CHANNELS.find((c) => c.key === "marketplace")!;
+  const tightened: ChannelDef = { ...market, rules: market.rules.map((r) => (r.ruleType === "max_length" && r.field === "title" ? { ...r, params: { max: TITLE_MAX }, description: `Title must be at most ${TITLE_MAX} characters` } : r)) };
+  const stateAt = new Map() as StateMap;
+  for (const c of b.commits.filter((x) => x.day <= TITLE_DAY)) applyCommit(stateAt, c.id, c.authorType, c.changes);
+  const productsAt = [...productsFromState(stateAt, products).values()];
+  const failing = (ch: ChannelDef) => new Set(evaluate(ch, productsAt).issues.filter((i) => i.severity === "error" && i.productId !== null).map((i) => i.productId!));
+  const failedBefore = failing(market);
+  const rejected = [...failing(tightened)].filter((id) => !failedBefore.has(id)).sort((x, y) => x - y);
+  contracts.push({ channel: "marketplace", version: 2, day: TITLE_DAY, author: "Marketplace", title: `Title limit cut from 150 to ${TITLE_MAX} characters`,
+    source: `Seller notice: from ${dayToIso(TITLE_DAY)}, listings with titles over ${TITLE_MAX} characters are rejected`, rules: tightened.rules, affectedProductIds: rejected });
+  const delisted = rejected.map((productId) => {
+    const fix = b.commits.find((c) => c.day > TITLE_DAY && c.changes.some((ch) => ch.productId === productId && ch.attributeKey === "name" && ch.locale === "en" && String(ch.newValue ?? "").length <= TITLE_MAX));
+    return { productId, fromDay: TITLE_DAY + 1, toDay: fix ? fix.day + 1 : null };
+  });
 
   const incidents: Incidents = {
     supplierMerge: { supplier: "A", conflictFields, manualCommitIds: [m1.id, m2.id, m3.id] },
@@ -257,10 +311,12 @@ export function buildDataset(seed = SEED): Dataset {
     categoryRemap: { commitId: remap.id, day: 62, from: copyPaper[0].leaf.path, to: UNMAPPED_REMAP_PATH, skus: copyPaper.map((p) => p.sku), topCategory: "Office > Paper", harmlessCommitIds: harmless.map((c) => c.id) },
     wrongWeight: { sku: weightProduct.sku, correct: 0.25, wrong: 2.5, importCommitId: weightImport.id, translationCommitId: translation.id },
     preExisting: { missingGtinSkus: missingGtin.map((p) => p.sku), longDescriptionSkus: longDesc.map((p) => p.sku) },
+    titleLimit: { channel: "marketplace", version: 2, day: TITLE_DAY, from: 150, to: TITLE_MAX, skus: rejected.map((id) => products[id - 1].sku),
+      topCategory: "Warehouse & Operations", delisted },
   };
   return {
     attributes: ATTRIBUTES, products, commits: b.commits,
-    feeds: [feedCv1, feedBv1, feedAv1, feedAv2, feedBv2, feedCv2], channels: CHANNELS, state: b.state, incidents,
+    feeds: [feedCv1, feedBv1, feedAv1, feedAv2, feedBv2, feedCv2], channels: channelsAt({ contracts }, LAST_DAY), contracts, state: b.state, incidents,
   };
 }
 

@@ -43,7 +43,9 @@ export interface FeedMergeResult {
   conflicts: FieldMerge[];
   additions: FeedRow[];      // SKUs in the new feed that we do not have yet
   missing: string[];         // our SKUs of this supplier that the new feed no longer contains (flag only)
-  stats: { compared: number; keptOurs: number; noop: number; updates: number; conflicts: number; manualProtected: number };
+  /** Manual fixes the supplier now sends itself: the feed caught up with our fix, so it no longer needs protecting. */
+  caughtUp: FieldMerge[];
+  stats: { compared: number; keptOurs: number; noop: number; updates: number; conflicts: number; manualProtected: number; caughtUp: number };
 }
 
 /** Merges a whole feed version against the previous version and the current catalogue. */
@@ -55,7 +57,7 @@ export function mergeFeed(input: {
 }): FeedMergeResult {
   const prev = new Map(input.previous.map((r) => [r.sku, r.data]));
   const ours = new Map(input.catalogue.map((p) => [p.sku, p]));
-  const result: FeedMergeResult = { updates: [], conflicts: [], additions: [], missing: [], stats: { compared: 0, keptOurs: 0, noop: 0, updates: 0, conflicts: 0, manualProtected: 0 } };
+  const result: FeedMergeResult = { updates: [], conflicts: [], additions: [], missing: [], caughtUp: [], stats: { compared: 0, keptOurs: 0, noop: 0, updates: 0, conflicts: 0, manualProtected: 0, caughtUp: 0 } };
 
   for (const row of input.next) {
     const product = ours.get(row.sku);
@@ -70,7 +72,10 @@ export function mergeFeed(input: {
       const fm: FieldMerge = { sku: row.sku, productId: product.id, key, attributeKey, locale, base, theirs: theirs ?? null, ours: cur, outcome };
       result.stats.compared++;
       if (outcome.kind === "keep_ours") result.stats.keptOurs++;
-      else if (outcome.kind === "noop") result.stats.noop++;
+      else if (outcome.kind === "noop") {
+        result.stats.noop++;
+        if (prov === "manual") { result.caughtUp.push(fm); result.stats.caughtUp++; }
+      }
       else if (outcome.kind === "take_theirs") { result.updates.push(fm); result.stats.updates++; }
       else {
         result.conflicts.push(fm); result.stats.conflicts++;

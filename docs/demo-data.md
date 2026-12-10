@@ -43,7 +43,8 @@ Supplier A's v2 changes the same fields, so a naive import would overwrite all 2
 | ORD-1011 | material |
 
 Feed v2 also brings ~70 clean price updates, 25 image-count updates, 5 new SKUs (KUG-2001…2005) and drops 3 SKUs (flag only, never delete).
-Supplier C's v2 has 2 small conflicts on titles fixed on day 82; supplier B's v2 has none.
+Supplier C's v2 has 2 small conflicts on titles fixed on day 82, and it adopted 3 other title fixes from that day exactly
+("supplier caught up with your fix": nothing to merge); supplier B's v2 has none.
 
 ## 2. Value rename "Black" → "black" empties the colour filter in 3 B2B shop categories (PR preview demo, M1)
 
@@ -74,6 +75,15 @@ Products: KOP-1001, KOP-1002, KOP-1003, KOP-1004, KOP-1005, KOP-1006, KOP-1007, 
 - commit #17 / PR #17 (day 45, Translation import: "Translation agency delivery: mailer descriptions fr/es") regenerated the French and Spanish descriptions and copied "2,5 kg" into them
 - The PDF catalogue renders `weight_kg` directly, so it shows 2.5 kg too; the English description still says 0.25 kg
 - Blame on the PDF weight or the fr/es description must lead to commit #12
+
+## 6. The marketplace cut its title limit to 60 characters on day 74 (contract + two-timeline bisect demo)
+
+Not one of our releases: the marketplace changed its contract. Marketplace contract **v2** (effective 2026-11-15)
+cuts the title limit from 150 to 60 characters. 29 listings were rejected and stop selling on the marketplace from day
+75 (2026-11-16), 24 of them thermal transfer ribbons: marketplace revenue in `Warehouse & Operations` drops ~35%. Bisect over that category must rank the
+contract change first, ahead of our releases in the same window. These listings still fail the marketplace today (Fix-it agent demo).
+
+Products: TON-1017, ORD-1001, HAE-1022, TTB-1001, TTB-1002, TTB-1003, TTB-1004, TTB-1005, TTB-1006, TTB-1007, TTB-1008, TTB-1010, TTB-1011, TTB-1012, TTB-1013, TTB-1014, TTB-1015, TTB-1016, TTB-1017, TTB-1018, TTB-1019, TTB-1020, TTB-1021, TTB-1022, TTB-1023, TTB-1024, TTB-1025, HAN-1005, LAG-1007
 
 ## Pre-existing issues (present before any demo PR, on purpose)
 

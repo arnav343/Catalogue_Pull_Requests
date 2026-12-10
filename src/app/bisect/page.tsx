@@ -2,7 +2,11 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/client";
+import type { BisectRelease } from "@/lib/bisect";
 import { bisect, DEFAULT_PARAMS, loadRun, type BisectParams } from "@/lib/bisectService";
+import type { RuleChange } from "@/lib/contracts";
+import { runFixit } from "@/app/agents/actions";
+import { AgentButton } from "@/app/agents/AgentButton";
 import { explainBisect, type BisectFacts } from "@/lib/explain";
 import { loadChannels } from "@/lib/pr/service";
 import { listCategories } from "@/lib/queries/catalogue";
@@ -12,6 +16,11 @@ import { Badge, Box, Contrast, EmptyState, PageHeader } from "@/components/ui";
 import { revertAction, runBisectAction } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
+
+// A candidate is one of our releases (a merged PR) or a channel contract change (the channel changed its rules).
+const label = (r: BisectRelease) => (r.contract ? `${r.contract.channelName} contract v${r.contract.version}` : `#${r.prId}`);
+const shortLabel = (r: BisectRelease) => (r.contract ? `contract v${r.contract.version}` : `#${r.prId}`);
+const href = (r: BisectRelease) => (r.contract ? `/channels/${r.contract.channel}/contract/${r.contract.version}` : `/pull-requests/${r.prId}`);
 const input = "rounded-md border border-border px-2 py-1.5";
 const METRIC_LABEL = { revenue: "Revenue", units: "Units", rank: "Rank (visibility = 1/rank)" } as const;
 
@@ -20,7 +29,10 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
   const sp = await searchParams;
   const runId = Number(sp.run) || 0;
   const error = typeof sp.error === "string" ? sp.error : null;
-  const params: BisectParams = (runId && (await loadRun(runId))) || DEFAULT_PARAMS;
+  const q = (k: keyof BisectParams) => (typeof sp[k] === "string" ? (sp[k] as string) : undefined);
+  const prefill: BisectParams = { ...DEFAULT_PARAMS, ...Object.fromEntries((["channel", "category", "brand", "from", "to"] as const).flatMap((k) => (q(k) !== undefined ? [[k, q(k)]] : []))) };
+  const prefilled = JSON.stringify(prefill) !== JSON.stringify(DEFAULT_PARAMS);
+  const params: BisectParams = (runId && (await loadRun(runId))) || prefill;
   const [categories, channels, brands] = await Promise.all([
     listCategories(), loadChannels(),
     db.execute<{ brand: string }>(sql`select distinct value #>> '{}' as brand from field_state where attribute_key = 'brand' order by 1`),
@@ -44,7 +56,7 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
         <label className="flex flex-col gap-1 text-xs text-muted">To<input type="date" name="to" defaultValue={params.to} className={input} /></label>
         <button className="rounded-md bg-[#1f883d] px-4 py-1.5 font-medium text-white hover:bg-[#1a7f37]">Run bisect</button>
       </form>
-      {runId ? <BisectResultView params={params} runId={runId} /> : <EmptyState title="Pick a metric and a window, then run bisect">The defaults look at marketplace revenue for “Office &gt; Paper” over the last 50 days.</EmptyState>}
+      {runId ? <BisectResultView params={params} runId={runId} /> : <EmptyState title="Pick a metric and a window, then run bisect">{!prefilled ? "The defaults look at marketplace revenue for “Office > Paper” over the last 50 days." : "The form is filled in from the link you followed: press Run bisect."}</EmptyState>}
     </div>
   );
 }
@@ -55,11 +67,23 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
   const top = candidates[0];
   const fmt = params.metric === "rank" ? (v: number) => v.toFixed(2) : (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k` : v.toFixed(0));
   const markers = [
-    ...candidates.map((c) => ({ date: c.release.publishedOn, label: `#${c.release.prId}`, tone: (c === top && c.confidence !== "low" ? "danger" : "muted") as "danger" | "muted" })),
+    ...candidates.map((c) => ({ date: c.release.publishedOn, label: shortLabel(c.release), tone: (c === top && c.confidence !== "low" ? "danger" : "muted") as "danger" | "muted" })),
   ];
 
+  const contract = top?.release.contract ?? null;
   let sample: Array<{ sku: string; attribute_key: string; locale: string; old_value: unknown; new_value: unknown }> = [];
-  if (top) {
+  let rejectedSample: Array<{ sku: string; title: unknown }> = [];
+  let fixRule = -1;
+  if (contract && top) {
+    const ids = top.release.productIds.slice(0, 500);
+    rejectedSample = [...await db.execute<{ sku: string; title: unknown }>(sql`
+      select p.sku, fs.value as title from products p left join field_state fs on fs.product_id = p.id and fs.attribute_key = 'name' and fs.locale = 'en'
+      where p.id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)}) order by p.sku limit 8`)];
+    const [row] = await db.execute<{ changes: RuleChange[] }>(sql`select changes from channel_contracts where id = ${contract.id}`);
+    const breaking = row?.changes.find((x) => x.breakingForProducer && x.after);
+    const ch = (await loadChannels()).find((c) => c.key === contract.channel);
+    if (breaking && ch) fixRule = ch.rules.findIndex((r) => r.ruleType === breaking.after!.ruleType && r.field === breaking.after!.field);
+  } else if (top) {
     sample = [...await db.execute<{ sku: string; attribute_key: string; locale: string; old_value: unknown; new_value: unknown }>(sql`
       select p.sku, ch.attribute_key, ch.locale, ch.old_value, ch.new_value
       from changes ch join products p on p.id = ch.product_id join pull_requests pr on pr.merge_commit_id = ch.commit_id
@@ -69,12 +93,12 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
   const facts: BisectFacts = {
     metric: METRIC_LABEL[params.metric], channel: channels.find((c) => c.key === params.channel)?.name ?? params.channel,
     filter: [params.category, params.brand].filter(Boolean).join(", "), changePoint: cp?.date ?? "", dropPercent: cp?.dropPct ?? 0,
-    culprit: top ? { pr: top.release.prId, title: top.release.title, day: top.release.publishedOn, author: top.release.author, products: top.touched,
+    culprit: top && !contract ? { pr: top.release.prId, title: top.release.title, day: top.release.publishedOn, author: top.release.author, products: top.touched,
       explainedShare: top.explainedShare, fields: top.release.fields, sampleChanges: sample.slice(0, 5).map((s) => ({ sku: s.sku, field: s.attribute_key, from: s.old_value, to: s.new_value })) } : null,
-    others: candidates.slice(1, 4).map((c) => ({ pr: c.release.prId, title: c.release.title, explainedShare: c.explainedShare })),
+    others: candidates.slice(1, 4).filter((c) => !c.release.contract).map((c) => ({ pr: c.release.prId, title: c.release.title, explainedShare: c.explainedShare })),
     channelRules: channels.find((c) => c.key === params.channel)?.rules.map((r) => r.description) ?? [],
   };
-  const explanation = cp ? await explainBisect(facts) : null;
+  const explanation = cp && !contract ? await explainBisect(facts) : null;
 
   if (!cp) {
     return <EmptyState title="No significant drop in this window">{products} products checked in {Math.round(ms)} ms. Try a wider window or another channel.</EmptyState>;
@@ -82,27 +106,47 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-4">
-        {[["Change point", cp.date], ["Drop", `−${cp.dropPct}%`], ["Candidate releases", String(candidates.length)], ["Checked", `${products} products · ${Math.round(ms)} ms`]].map(([k, v]) => (
+        {[["Change point", cp.date], ["Drop", `−${cp.dropPct}%`], [contract || candidates.some((c) => c.release.contract) ? "Candidates (releases + channel changes)" : "Candidate releases", String(candidates.length)], ["Checked", `${products} products · ${Math.round(ms)} ms`]].map(([k, v]) => (
           <div key={k} className="rounded-md border border-border p-3"><div className="text-xs text-muted">{k}</div><div className="text-lg font-semibold">{v}</div></div>
         ))}
       </div>
       {top && (
         <Contrast tool="bisect"
           without={{ headline: "Check releases one by one", lines: [
-            `${candidates.length} releases in the window, each a possible cause`,
+            `${candidates.length} ${candidates.some((c) => c.release.contract) ? "changes (ours and the channel's)" : "releases"} in the window, each a possible cause`,
             "for each: pull the sales of the products it touched and compare by hand",
           ] }}
-          withUs={{ headline: `Cause found: PR #${top.release.prId}`, lines: [
+          withUs={{ headline: contract ? `Cause found: ${label(top.release)}, not one of our releases` : `Cause found: PR #${top.release.prId}`, lines: [
             `${steps.length} bisect step${steps.length === 1 ? "" : "s"}, ${products} products checked in ${Math.round(ms)} ms`,
             `explains ${Math.round(top.explainedShare * 100)}% of the drop (${top.confidence} confidence)`,
-            "one click opens a revert pull request",
+            contract ? "the channel changed its rules: fix the listings, there is nothing of ours to revert" : "one click opens a revert pull request",
           ] }} />
       )}
       <Box title={`${METRIC_LABEL[params.metric]} · ${facts.channel}${facts.filter ? ` · ${facts.filter}` : ""}`}>
         <div className="p-3"><LineChart series={result.series} markers={markers} highlight={cp.date} format={fmt} /></div>
       </Box>
 
-      {top && (
+      {top && contract && (
+        <Box title={<span>🎯 Likely cause: <Link className="link" href={href(top.release)}>{label(top.release)}</Link> <Badge tone={top.confidence === "high" ? "danger" : top.confidence === "medium" ? "attention" : "neutral"}>{top.confidence} confidence</Badge> <Badge tone="accent">channel change, not our release</Badge></span>}>
+          <div className="space-y-3 p-4">
+            <div className="text-base font-semibold">{top.release.title}</div>
+            <div className="text-muted">{contract.channelName} changed its rules on {top.release.publishedOn}. None of our releases explains the drop: the new rule rejected {top.touched} listings in this selection, and they explain {Math.round(top.explainedShare * 100)}% of it. Fields: {top.release.fields.join(", ")}</div>
+            <table className="w-full text-[13px]"><tbody>
+              {rejectedSample.map((s) => (
+                <tr key={s.sku} className="border-t border-border"><td className="px-2 py-1 font-mono"><Link className="link" href={`/catalogue/${s.sku}`}>{s.sku}</Link></td>
+                  <td className="bg-del-bg px-2 py-1">{formatValue(s.title)} <span className="text-xs text-muted">({formatValue(s.title).length} characters)</span></td></tr>
+              ))}
+            </tbody></table>
+            <div className="flex flex-wrap items-center gap-2">
+              {fixRule >= 0 && <form action={runFixit}><input type="hidden" name="channel" value={contract.channel} /><input type="hidden" name="rule" value={fixRule} /><AgentButton /></form>}
+              <Link className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle" href={href(top.release)}>📜 Open {label(top.release)}: all rejected listings</Link>
+              <span className="text-xs text-muted">Nothing of ours to revert: fix the listings (the agent opens a pull request), or record the next rule change as a proposal before it takes effect.</span>
+            </div>
+          </div>
+        </Box>
+      )}
+
+      {top && !contract && (
         <Box title={<span>🎯 Likely cause: <Link className="link" href={`/pull-requests/${top.release.prId}`}>PR #{top.release.prId}</Link> <Badge tone={top.confidence === "high" ? "danger" : top.confidence === "medium" ? "attention" : "neutral"}>{top.confidence} confidence</Badge></span>}>
           <div className="space-y-3 p-4">
             <div className="text-base font-semibold">{top.release.title}</div>
@@ -125,12 +169,12 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Box title="Ranked releases (difference-in-differences vs untouched products)">
+        <Box title={candidates.some((c) => c.release.contract) ? "Ranked candidates: our releases and channel rule changes (difference-in-differences vs untouched products)" : "Ranked releases (difference-in-differences vs untouched products)"}>
           <table className="w-full"><tbody>
             {candidates.map((c) => (
               <tr key={c.release.prId} className="border-t border-border first:border-t-0">
-                <td className="px-3 py-2 align-top"><Link className="link font-mono" href={`/pull-requests/${c.release.prId}`}>#{c.release.prId}</Link></td>
-                <td className="px-3 py-2"><div>{c.release.title}</div><div className="text-xs text-muted">{c.release.publishedOn} · {c.touched} products</div></td>
+                <td className="px-3 py-2 align-top"><Link className="link whitespace-nowrap font-mono" href={href(c.release)}>{shortLabel(c.release)}</Link></td>
+                <td className="px-3 py-2"><div>{c.release.contract && <span className="mr-1"><Badge tone="accent">{c.release.contract.channelName}</Badge></span>}{c.release.title}</div><div className="text-xs text-muted">{c.release.publishedOn} · {c.touched} products</div></td>
                 <td className="w-40 px-3 py-2">
                   <div className="h-2 rounded bg-subtle"><div className="h-2 rounded bg-[#cf222e]" style={{ width: `${Math.round(c.explainedShare * 100)}%` }} /></div>
                   <div className="text-xs text-muted">{Math.round(c.explainedShare * 100)}% of the drop</div>
@@ -139,21 +183,21 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
             ))}
           </tbody></table>
         </Box>
-        <Box title={`git bisect view · ${steps.length} steps for ${candidates.length} releases`}>
+        <Box title={`git bisect view · ${steps.length} steps for ${candidates.length} ${candidates.some((c) => c.release.contract) ? "changes" : "releases"}`}>
           <ol className="space-y-2 p-4">
             {steps.map((s, i) => {
               const ordered = [...candidates].sort((a, b) => a.release.publishedOn.localeCompare(b.release.publishedOn) || a.release.prId - b.release.prId);
               return (
                 <li key={i}>
-                  <div className="flex items-center gap-2"><span className="text-muted">Step {i + 1}:</span> test releases up to <b>#{s.prId}</b>
+                  <div className="flex items-center gap-2"><span className="text-muted">Step {i + 1}:</span> test changes up to <b>{(() => { const r = candidates.find((c) => c.release.prId === s.prId)?.release; return r ? shortLabel(r) : `#${s.prId}`; })()}</b>
                     <Badge tone={s.verdict === "bad" ? "danger" : "success"}>{s.verdict}</Badge><span className="text-xs text-muted">{Math.round(s.explained * 100)}% explained</span></div>
                   <div className="mt-1 flex gap-0.5">{ordered.map((c, j) => (
-                    <div key={c.release.prId} title={`#${c.release.prId}`} className={`h-2 flex-1 rounded ${j < s.lo || j > s.hi ? "bg-[#eaeef2]" : j === s.mid ? "bg-accent" : "bg-[#9ec5fe]"}`} />
+                    <div key={c.release.prId} title={label(c.release)} className={`h-2 flex-1 rounded ${j < s.lo || j > s.hi ? "bg-[#eaeef2]" : j === s.mid ? "bg-accent" : "bg-[#9ec5fe]"}`} />
                   ))}</div>
                 </li>
               );
             })}
-            {result.firstBad && <li className="font-semibold">First bad release: <Link className="link" href={`/pull-requests/${result.firstBad.prId}`}>#{result.firstBad.prId}</Link> {result.firstBad.title}</li>}
+            {result.firstBad && <li className="font-semibold">First bad change: <Link className="link" href={href(result.firstBad)}>{label(result.firstBad)}</Link> {result.firstBad.title}</li>}
           </ol>
         </Box>
       </div>

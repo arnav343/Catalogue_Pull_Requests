@@ -41,6 +41,17 @@ export async function bisect(params: BisectParams): Promise<{ result: BisectResu
     where r.published_at::date between ${start} and ${params.to}
     group by pr.id, c.author, r.published_at order by r.published_at`);
   const releases: BisectRelease[] = rel.map((r) => ({ prId: r.pr_id, title: r.title, author: r.author, publishedOn: r.published_on, productIds: r.product_ids, fields: r.fields }));
+  // the second timeline: changes the channel made to its own rules (contract versions), with the listings each rejected
+  const contracts = await db.execute<{ id: number; version: number; title: string; author: string; effective_on: string; product_ids: number[]; fields: string[] | null }>(sql`
+    select cc.id, cc.version, cc.title, cc.author, to_char(cc.effective_at, 'YYYY-MM-DD') as effective_on,
+      (select coalesce(array_agg(x::int), '{}') from jsonb_array_elements_text(cc.affected_product_ids) x) as product_ids,
+      (select array_agg(distinct c->>'field') from jsonb_array_elements(cc.changes) c) as fields
+    from channel_contracts cc
+    where cc.channel_id = ${channel.id} and cc.version > 1 and cc.status in ('active', 'superseded') and cc.effective_at::date between ${start} and ${params.to}`);
+  for (const c of contracts) {
+    releases.push({ prId: -c.id, title: c.title, author: c.author, publishedOn: c.effective_on, productIds: c.product_ids.map(Number), fields: c.fields ?? [],
+      contract: { id: c.id, channel: params.channel, channelName: channel.name, version: c.version } });
+  }
   const result = runBisect({ days, values, releases, windowFrom: params.from, windowTo: params.to });
   return { result, products: selected.length, ms: performance.now() - t0 };
 }
