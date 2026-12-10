@@ -137,6 +137,7 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
 
     let candidates = rows.filter((r) => !r.excluded && r.resolution !== "take_ours");
     const excludedIds = new Set<number>(rows.filter((r) => r.resolution === "take_ours").map((r) => r.id));
+    const beforeExclusion = candidates.length;
     if (opts.excludeBreaking) {
       const impact = computeImpact(channels, catalogue.products, candidates.map(rowToProposal));
       const breaking = new Set(impact.breakingProductIds);
@@ -144,7 +145,13 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
       candidates = candidates.filter((r) => !breaking.has(r.productId));
     }
     const applied = candidates.map(rowToProposal).filter((p) => !valuesEqual(p.baseValue, p.proposedValue));
-    if (applied.length === 0) throw new PrError("Nothing left to merge after leaving out the breaking products.");
+    // every conflict resolved "keep ours" is a valid outcome: the merge records the decisions in a commit without changes
+    const keptOurs = rows.some((r) => r.resolution === "take_ours");
+    if (applied.length === 0 && !keptOurs) {
+      throw new PrError(opts.excludeBreaking && beforeExclusion > 0
+        ? "Nothing left to merge after leaving out the breaking products."
+        : "Nothing to merge: every proposed value is already on main.");
+    }
 
     const authorType = prAuthorType(pr.kind);
     const impact = computeImpact(channels, catalogue.products, applied);

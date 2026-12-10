@@ -4,7 +4,6 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import type { ImpactSummary } from "@/db/schema";
 import type { Impact } from "./pr/impact";
-import { prImpact } from "./pr/service";
 import { chooseGroups, MIN_SALE_DAYS, poolEffects, PRE_DAYS, readout, revenueAtRisk, WINDOWS, type Groups, type Readout, type RevenueAtRisk, type Verdict } from "./readout";
 
 export interface SalesMatrix { days: string[]; sales: Map<string, Map<number, number[]>> }
@@ -143,21 +142,20 @@ export interface RejectionEvidence {
 
 /**
  * What happened to sales when the impact preview predicted rejected listings: for every release that rejected listings,
- * the readout of exactly those products on exactly that channel.
+ * the readout of exactly those products on exactly that channel. The listings are the ones stored when the PR was
+ * merged (rules of that day), not a preview recomputed against today's catalogue and rules.
  */
-async function rejectionEvidence(ctx: Context): Promise<RejectionEvidence[]> {
+function rejectionEvidence(ctx: Context): RejectionEvidence[] {
   const out: RejectionEvidence[] = [];
-  for (const release of ctx.releases.filter((r) => (r.impactSummary?.listingsRejected ?? 0) > 0)) {
-    const preview = await prImpact(release.prId);
-    if (!preview) continue;
-    for (const c of preview.impact.channels) {
-      if (!c.listingsRejected.length || !ctx.matrix.sales.has(c.key)) continue;
-      const m = measureRelease(ctx, release, c.listingsRejected, c.key);
+  for (const release of ctx.releases) {
+    for (const [channel, ids] of Object.entries(release.impactSummary?.rejectedByChannel ?? {})) {
+      if (!ids.length || !ctx.matrix.sales.has(channel)) continue;
+      const m = measureRelease(ctx, release, ids, channel);
       const ch = m.readout.channels[0];
       const e = ch?.headline?.effect;
       if (!e || !usable(ch)) continue;
-      out.push({ prId: release.prId, title: release.title, channel: c.key, products: c.listingsRejected.length, verdict: ch.verdict, lift: e.lift, lo: e.lo, hi: e.hi, se: e.se,
-        label: `#${release.prId}`, href: `/pull-requests/${release.prId}?tab=results&rch=${c.key}` });
+      out.push({ prId: release.prId, title: release.title, channel, products: ids.length, verdict: ch.verdict, lift: e.lift, lo: e.lo, hi: e.hi, se: e.se,
+        label: `#${release.prId}`, href: `/pull-requests/${release.prId}?tab=results&rch=${channel}` });
     }
   }
   // the channel's own rule changes are evidence too: the listings a new rule rejected, on that channel
@@ -197,7 +195,7 @@ export async function allReadouts(): Promise<{ readouts: ReleaseReadout[]; memor
     }
   }
   const memory = [...groups.values()].map((g) => ({ kind: g.kind, channel: g.channel, prIds: g.prIds, ...poolEffects(g.effects)! }));
-  const evidence = await rejectionEvidence(ctx);
+  const evidence = rejectionEvidence(ctx);
   return { readouts, memory, evidence, dataTo: ctx.matrix.days.at(-1) ?? "", ms: performance.now() - t0 };
 }
 
@@ -212,7 +210,7 @@ export async function revenueAtRiskForPr(impact: Impact): Promise<{ risks: Chann
   const rejecting = impact.channels.filter((c) => c.listingsRejected.length);
   if (!rejecting.length) return { risks: [], dataTo: "" };
   const ctx = await loadContext();
-  const evidence = await rejectionEvidence(ctx);
+  const evidence = rejectionEvidence(ctx);
   const risks: ChannelRisk[] = [];
   for (const c of rejecting) {
     const sales = ctx.matrix.sales.get(c.key);

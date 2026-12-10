@@ -55,10 +55,13 @@ function PredictionCheck({ predictedLoss, verdict }: { predictedLoss: boolean; v
   return null;
 }
 
-export function ResultsTab({ prId, data, impact, names, selected }: {
+export function ResultsTab({ prId, data, impact: preview, names, selected }: {
   prId: number; data: ReleaseReadout | null; impact: Impact; names: Record<string, string>; selected: string;
 }) {
   if (!data) return <EmptyState title="No results yet">Results appear once the pull request is merged and published as a release.</EmptyState>;
+  // the prediction is what the preview said when the PR was merged, not a preview recomputed with today's channel rules
+  const stored = data.release.impactSummary?.rejectedByChannel;
+  const impact: Impact = stored ? { ...preview, channels: preview.channels.map((c) => ({ ...c, listingsRejected: stored[c.key] ?? [] })) } : preview;
   const { readout: r, groups, overlaps, release } = data;
   const channelChanges = data.channelChanges.filter((c) => c.products > 0);
   const { verdict, channel: main } = overallVerdict(r);

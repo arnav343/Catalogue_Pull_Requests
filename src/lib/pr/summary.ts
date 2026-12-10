@@ -14,6 +14,7 @@ export function summarizeImpact(impact: Impact, extra: { excludedChanges?: numbe
     breakingProducts: impact.breakingProductIds.length,
     excludedChanges: extra.excludedChanges ?? 0,
     manualOverwritten: extra.manualOverwritten ?? 0,
+    rejectedByChannel: Object.fromEntries(impact.channels.filter((c) => c.listingsRejected.length).map((c) => [c.key, c.listingsRejected])),
   };
 }
 

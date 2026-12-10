@@ -5,6 +5,7 @@ import { CHANNELS } from "@/lib/seed/channels";
 import { ATTRIBUTES } from "@/lib/seed/catalogue";
 import { productsFromState } from "@/lib/channels/state";
 import { computeImpact } from "@/lib/pr/impact";
+import { summarizeImpact } from "@/lib/pr/summary";
 import { categoryRemap, csvImport, parseCsv, priceRule, valueRename } from "@/lib/pr/generators";
 
 const ds = buildDataset();
@@ -37,6 +38,15 @@ describe("impact preview", () => {
     const after = computeImpact(CHANNELS, catalogue, safe);
     expect(after.channels.every((c) => c.newErrors.length === 0)).toBe(true);
     expect(safe).toHaveLength(22);
+  });
+
+  it("the stored summary keeps which listings each channel rejected (evidence uses the rules of the merge day)", () => {
+    const proposals = priceRule(all, { category: "Packaging > Shipping Boxes", field: "list_price", mode: "percent", amount: -12 });
+    const impact = computeImpact(CHANNELS, catalogue, proposals);
+    const summary = summarizeImpact(impact);
+    expect(Object.keys(summary.rejectedByChannel ?? {})).toEqual(impact.channels.filter((c) => c.listingsRejected.length).map((c) => c.key));
+    expect(summary.rejectedByChannel?.ads).toEqual(ch(impact, "ads").listingsRejected);
+    expect(summary.listingsRejected).toBe(Object.values(summary.rejectedByChannel ?? {}).reduce((n, ids) => n + ids.length, 0));
   });
 
   it("a remap out of the marketplace taxonomy rejects every moved listing", () => {

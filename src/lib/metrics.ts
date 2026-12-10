@@ -24,7 +24,7 @@ export async function loadMetrics() {
   ]);
 
   const rel = [...releases];
-  const sum = (rows: ReleaseRow[], k: keyof ImpactSummary) => rows.reduce((s, r) => s + (r.impact_summary?.[k] ?? 0), 0);
+  const sum = (rows: ReleaseRow[], k: Exclude<keyof ImpactSummary, "rejectedByChannel">) => rows.reduce((s, r) => s + (r.impact_summary?.[k] ?? 0), 0);
 
   // 1. channel errors and listing rejections introduced by releases
   const errorsAfterReleases = { newErrors: sum(rel, "newErrors"), listingsRejected: sum(rel, "listingsRejected"), facetsEmptied: sum(rel, "facetsEmptied"), releases: rel.length,
