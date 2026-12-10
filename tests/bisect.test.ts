@@ -14,6 +14,19 @@ describe("detectChangePoint", () => {
   });
 });
 
+describe("runBisect on a change that took effect on the day of the drop", () => {
+  it("keeps it as a candidate (a contract accepted today rejects listings at once)", () => {
+    const d = Array.from({ length: 40 }, (_, i) => new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10));
+    const values = new Map<number, number[]>();
+    for (let id = 1; id <= 20; id++) values.set(id, d.map((_, i) => (id <= 8 && i >= 20 ? 0 : 10 + ((i * id) % 3))));
+    const sameDay: BisectRelease = { prId: -5, title: "contract v2", author: "Marketplace", publishedOn: d[20], productIds: [1, 2, 3, 4, 5, 6, 7, 8], fields: ["title"] };
+    const res = runBisect({ days: d, values, releases: [sameDay], windowFrom: d[0], windowTo: d[39] });
+    expect(res.changePoint?.date).toBe(d[20]);
+    expect(res.candidates[0]?.release.prId).toBe(-5);
+    expect(res.candidates[0]?.confidence).toBe("high");
+  });
+});
+
 describe("runBisect on seed data", () => {
   const ds = buildDataset();
   const sales = generateSales(ds).filter((r) => r.channel === "marketplace");

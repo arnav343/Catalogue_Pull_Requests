@@ -1,18 +1,22 @@
 // Database side of channel contracts: versions, proposing a rule change (from a channel's notice), accepting or
 // rejecting it, and the ODCS export. Accepting copies the version's rules into channel_rules, which every preview,
 // agent and metric reads. The pure logic is in contracts.ts.
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import type { RuleDef } from "./channels/engine";
-import { contractImpact, diffRules, toOdcs, type RuleChange } from "./contracts";
+import { contractImpact, diffRules, editedParams, toOdcs, type RuleChange } from "./contracts";
 import { loadCatalogue, loadChannels, PrError } from "./pr/service";
 import { formatValue } from "./values";
 
 export type ContractRow = typeof s.channelContracts.$inferSelect;
 
+type ChannelKey = typeof s.channels.$inferSelect.key;
+
 async function channelRow(key: string) {
-  const [c] = await db.select().from(s.channels).where(eq(s.channels.key, key as typeof s.channels.$inferSelect.key));
+  // check the key first: an unknown value would make Postgres reject the enum cast (a 500 instead of "not found")
+  if (!(s.channelKey.enumValues as readonly string[]).includes(key)) throw new PrError(`Unknown channel ${key}.`);
+  const [c] = await db.select().from(s.channels).where(eq(s.channels.key, key as ChannelKey));
   if (!c) throw new PrError(`Unknown channel ${key}.`);
   return c;
 }
@@ -100,7 +104,9 @@ export async function proposeRuleChange(input: {
   if (!active) throw new PrError("This channel has no active contract.");
   const rule = active.rules[input.ruleIndex];
   if (!rule) throw new PrError("Unknown rule.");
-  const next: RuleDef = { ...rule, params: { ...rule.params, ...input.params }, severity: input.severity };
+  const edited = editedParams(rule, input.params);
+  if ("error" in edited) throw new PrError(edited.error);
+  const next: RuleDef = { ...rule, params: edited.params, severity: input.severity };
   next.description = describeRule(next);
   const rules = active.rules.map((r, i) => (i === input.ruleIndex ? next : r));
   const changes = diffRules(active.rules, rules);
@@ -108,13 +114,21 @@ export async function proposeRuleChange(input: {
   const [channels, catalogue] = await Promise.all([loadChannels(), loadCatalogue()]);
   const channel = channels.find((x) => x.key === input.channelKey)!;
   const impact = contractImpact(channel, active.rules, rules, [...catalogue.products.values()].filter((p) => Object.keys(p.fields).length > 0));
-  const version = Math.max(...rows.map((r) => r.version)) + 1;
-  await db.insert(s.channelContracts).values({
-    channelId: c.id, version, status: "proposed", title: changes.map((x) => x.message).join("; "), source: input.source || null, author: input.author,
-    rules, changes, affectedProductIds: impact.rejected, createdAt: new Date(),
+  return db.transaction(async (tx) => {
+    // one proposal at a time per channel, so two people proposing at once get versions N and N+1, not a unique-index error
+    await tx.execute(sql`select pg_advisory_xact_lock(${CONTRACT_LOCK}, ${c.id})`);
+    const [{ max }] = await tx.execute<{ max: number }>(sql`select coalesce(max(version), 0)::int as max from channel_contracts where channel_id = ${c.id}`);
+    const version = Number(max) + 1;
+    await tx.insert(s.channelContracts).values({
+      channelId: c.id, version, status: "proposed", title: changes.map((x) => x.message).join("; "), source: input.source || null, author: input.author,
+      rules, changes, affectedProductIds: impact.rejected, createdAt: new Date(), baseVersion: active.version,
+    });
+    return version;
   });
-  return version;
 }
+
+const CONTRACT_LOCK = 7301;
+
 
 /** Accepts a proposed version: it becomes the channel's rules from now on. */
 export async function acceptContract(channelKey: string, version: number, by: string): Promise<void> {
@@ -123,6 +137,16 @@ export async function acceptContract(channelKey: string, version: number, by: st
   if (!view || view.contract.status !== "proposed") throw new PrError("Only a proposed version can be accepted.");
   const rejected = view.affected.map((a) => a.productId);
   await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${CONTRACT_LOCK}, ${c.id})`);
+    // a proposal holds a full copy of the rules it was made against: accepting it on top of a newer version would
+    // silently undo that version's changes, so it has to be proposed again (like a pull request whose base changed)
+    const [now] = await tx.select({ version: s.channelContracts.version }).from(s.channelContracts)
+      .where(and(eq(s.channelContracts.channelId, c.id), eq(s.channelContracts.status, "active")));
+    const [me] = await tx.select({ status: s.channelContracts.status }).from(s.channelContracts).where(eq(s.channelContracts.id, view.contract.id));
+    if (me?.status !== "proposed") throw new PrError("Only a proposed version can be accepted.");
+    if (view.contract.baseVersion !== null && now && now.version !== view.contract.baseVersion) {
+      throw new PrError(`v${version} was proposed against v${view.contract.baseVersion}, but v${now.version} is active now. Propose the change again on v${now.version}.`);
+    }
     await tx.update(s.channelContracts).set({ status: "superseded" }).where(and(eq(s.channelContracts.channelId, c.id), eq(s.channelContracts.status, "active")));
     await tx.update(s.channelContracts).set({ status: "active", effectiveAt: new Date(), decidedBy: by, affectedProductIds: rejected, changes: view.changes })
       .where(eq(s.channelContracts.id, view.contract.id));

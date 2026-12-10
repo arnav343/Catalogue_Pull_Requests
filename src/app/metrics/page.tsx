@@ -67,7 +67,7 @@ export default async function MetricsPage() {
               <tr key={r.id} className="border-t border-border first:border-t-0">
                 <td className="px-3 py-2"><Link className="link" href={`/bisect?run=${r.id}`}>run {r.id}</Link></td>
                 <td className="px-3 py-2">{r.metric} · {r.channel} · {r.filters.category || "all"}<div className="text-xs text-muted">drop from {r.change_point ?? "—"}</div></td>
-                <td className="px-3 py-2 text-right">{r.top_pr_id ? <Link className="link" href={`/pull-requests/${r.top_pr_id}`}>PR #{r.top_pr_id}</Link> : "—"}<div className="text-xs text-muted">{r.steps} steps · {r.duration_ms} ms</div></td>
+                <td className="px-3 py-2 text-right">{r.top_contract ? <Link className="link" href={r.top_contract.href}>{r.top_contract.label}</Link> : r.top_pr_id ? <Link className="link" href={`/pull-requests/${r.top_pr_id}`}>PR #{r.top_pr_id}</Link> : "—"}<div className="text-xs text-muted">{r.steps} steps · {r.duration_ms} ms</div></td>
               </tr>
             ))}</tbody></table>
           )}

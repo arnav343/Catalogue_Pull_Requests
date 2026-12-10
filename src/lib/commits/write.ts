@@ -46,12 +46,16 @@ async function loadState(ex: Executor, inputs: ChangeInput[]): Promise<StateMap>
   return state;
 }
 
+const COMMIT_LOCK = 7300;
+
 /**
  * Writes a commit. Must run inside a transaction so the commit, its changes and field_state stay
  * consistent. Returns the effective changes (no-op changes are dropped). A commit with no
  * effective changes is still recorded, so callers can see that nothing changed.
  */
 export async function writeCommit(tx: Executor, input: NewCommit): Promise<WrittenCommit> {
+  // one commit at a time (held until the transaction ends), so two commits never record the same parent
+  await tx.execute(dsql`select pg_advisory_xact_lock(${COMMIT_LOCK})`);
   const [head] = await tx.select({ id: commits.id }).from(commits).orderBy(desc(commits.id)).limit(1);
   const createdAt = input.createdAt ?? new Date();
   const [row] = await tx.insert(commits).values({

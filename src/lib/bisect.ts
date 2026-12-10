@@ -107,7 +107,8 @@ export function runBisect(input: BisectInput): BisectResult {
 
   const inSel = new Set(all);
   const ordered = input.releases
-    .filter((r) => r.publishedOn >= input.windowFrom && r.publishedOn < changePoint.date && r.productIds.some((id) => inSel.has(id)))
+        // a change can take effect on the day of the drop itself (a contract accepted today rejects listings at once)
+    .filter((r) => r.publishedOn >= input.windowFrom && r.publishedOn <= changePoint.date && r.productIds.some((id) => inSel.has(id)))
     .sort((a, b) => a.publishedOn.localeCompare(b.publishedOn) || a.prId - b.prId);
 
   const candidates: Candidate[] = ordered.map((release): Candidate => {

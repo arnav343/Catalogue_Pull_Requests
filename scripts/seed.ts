@@ -79,7 +79,7 @@ async function main() {
     await db.insert(s.channelContracts).values({
       channelId: channelIds[c.channel], version: c.version, status: latest ? "active" : "superseded", title: c.title, source: c.source, author: c.author,
       rules: c.rules, changes: prev ? diffRules(prev.rules, c.rules) : [], affectedProductIds: c.affectedProductIds,
-      createdAt: dayToDate(c.day, -60 * 24 * 3), effectiveAt: dayToDate(c.day), decidedBy: c.version > 1 ? "Lena" : null,
+      createdAt: dayToDate(c.day, -60 * 24 * 3), effectiveAt: dayToDate(c.day), decidedBy: c.version > 1 ? "Lena" : null, baseVersion: prev?.version ?? null,
     });
   }
 

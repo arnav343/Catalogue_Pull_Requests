@@ -14,9 +14,12 @@ export async function loadMetrics() {
       from pull_requests pr where pr.status = 'merged' and pr.id > 1 order by pr.merged_at desc`),
     db.execute<{ id: number; title: string; status: string; kind: string; impact_summary: ImpactSummary | null }>(sql`
       select id, title, status::text, kind::text, impact_summary from pull_requests where status in ('rejected', 'merged') order by id desc`),
-    db.execute<{ id: number; created_at: string; metric: string; change_point: string | null; top_pr_id: number | null; candidates: number; steps: number; duration_ms: number; channel: string; filters: Record<string, string> }>(sql`
-      select r.id, r.created_at, r.metric, to_char(r.change_point, 'YYYY-MM-DD') as change_point, r.top_pr_id, r.candidates, r.steps, r.duration_ms, c.name as channel, r.filters
-      from bisect_runs r join channels c on c.id = r.channel_id order by r.id desc`),
+    db.execute<{ id: number; created_at: string; metric: string; change_point: string | null; top_pr_id: number | null; top_contract: { label: string; href: string } | null; candidates: number; steps: number; duration_ms: number; channel: string; filters: Record<string, string> }>(sql`
+      select r.id, r.created_at, r.metric, to_char(r.change_point, 'YYYY-MM-DD') as change_point, r.top_pr_id, r.candidates, r.steps, r.duration_ms, c.name as channel, r.filters,
+        case when cc.id is null then null else jsonb_build_object('label', cch.name || ' contract v' || cc.version, 'href', '/channels/' || cch.key || '/contract/' || cc.version) end as top_contract
+      from bisect_runs r join channels c on c.id = r.channel_id
+        left join channel_contracts cc on cc.id = r.top_contract_id left join channels cch on cch.id = cc.channel_id
+      order by r.id desc`),
     loadCatalogue(), loadChannels(),
   ]);
 

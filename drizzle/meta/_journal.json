@@ -43,6 +43,13 @@
       "when": 1796856534805,
       "tag": "0005_channel_contracts",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796889596493,
+      "tag": "0006_contract_base_and_bisect_contract",
+      "breakpoints": true
     }
   ]
 }

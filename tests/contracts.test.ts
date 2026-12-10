@@ -1,7 +1,7 @@
 // Channel contracts: change classification (tightens/loosens), the listings a change rejects, the ODCS export, and
 // incident 6 (the marketplace's 60-character title limit) found by bisect over both timelines.
 import { describe, expect, it } from "vitest";
-import { contractImpact, diffRules, overallDirection, toOdcs } from "@/lib/contracts";
+import { contractImpact, diffRules, editedParams, overallDirection, toOdcs } from "@/lib/contracts";
 import { runBisect, type BisectRelease } from "@/lib/bisect";
 import { productsFromState } from "@/lib/channels/state";
 import { applyCommit, type StateMap } from "@/lib/commits/replay";
@@ -109,5 +109,23 @@ describe("toOdcs", () => {
   });
   it("keeps our exact rules so the document round-trips", () => {
     expect((doc.customProperties as Array<{ property: string; value: unknown }>).find((p) => p.property === "cpr.rules")!.value).toEqual(live.rules);
+  });
+});
+
+describe("editedParams (propose form)", () => {
+  const range: RuleDef = { ruleType: "range", field: "price", params: { min: 0.01, max: 9999 }, severity: "error", description: "Price between 0.01 and 9999" };
+  it("an empty bound removes it instead of keeping the old one", () => {
+    expect(editedParams(range, { max: 9999 })).toEqual({ params: { max: 9999 } });
+    const after = { ...range, params: (editedParams(range, { max: 9999 }) as { params: Record<string, unknown> }).params };
+    expect(diffRules([range], [after])[0]?.direction).toBe("loosens");
+  });
+  it("refuses an empty range, length or value list", () => {
+    expect(editedParams(range, {})).toHaveProperty("error");
+    expect(editedParams({ ...range, ruleType: "max_length", params: { max: 150 } }, {})).toHaveProperty("error");
+    expect(editedParams({ ...range, ruleType: "allowed_values", params: { values: ["a"] } }, { values: [] })).toHaveProperty("error");
+  });
+  it("keeps parameters it does not edit", () => {
+    const grouped: RuleDef = { ...range, params: { min: 1, groupBy: "category" } };
+    expect(editedParams(grouped, { min: 2 })).toEqual({ params: { min: 2, groupBy: "category" } });
   });
 });

@@ -122,6 +122,8 @@ export async function prImpact(id: number, ex: Executor = db): Promise<{ impact:
 /** Merges a PR: one commit, one release. Optionally leaves out every product that breaks a channel. */
 export async function mergePullRequest(id: number, opts: { mergedBy: string; excludeBreaking?: boolean }): Promise<{ commitId: number; applied: number; excluded: number }> {
   return db.transaction(async (tx) => {
+    // lock the PR row: a double click or two people merging at once wait here, and the second one then sees "merged"
+    await tx.execute(sql`select id from pull_requests where id = ${id} for update`);
     const data = await loadPr(id, tx);
     if (!data) throw new PrError(`PR #${id} not found.`);
     const { pr, rows } = data;
@@ -158,7 +160,10 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     });
     if (excludedIds.size) await tx.update(s.prChanges).set({ excluded: true }).where(inArray(s.prChanges.id, [...excludedIds]));
     await tx.insert(s.releases).values({ prId: pr.id, publishedAt: now });
-    await tx.update(s.pullRequests).set({ status: "merged", mergedAt: now, mergeCommitId: written.commitId, impactSummary: summary }).where(eq(s.pullRequests.id, pr.id));
+    const done = await tx.update(s.pullRequests).set({ status: "merged", mergedAt: now, mergeCommitId: written.commitId, impactSummary: summary })
+      .where(and(eq(s.pullRequests.id, pr.id), eq(s.pullRequests.status, "open"))).returning({ id: s.pullRequests.id });
+    if (!done.length) throw new PrError(`PR #${id} is no longer open.`); // rolls the commit back
+
     return { commitId: written.commitId, applied: written.changes.length, excluded: excludedIds.size };
   });
 }

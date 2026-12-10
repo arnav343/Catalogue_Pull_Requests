@@ -141,6 +141,8 @@ export const bisectRuns = pgTable("bisect_runs", {
   filters: jsonb("filters").$type<Record<string, unknown>>().notNull(),
   changePoint: date("change_point"),
   topPrId: integer("top_pr_id"),
+  // set instead of top_pr_id when the likely cause was a channel contract change, not one of our releases
+  topContractId: integer("top_contract_id").references(() => channelContracts.id),
   candidates: integer("candidates").notNull(),
   steps: integer("steps").notNull(),
   durationMs: integer("duration_ms").notNull(),
@@ -193,6 +195,8 @@ export const channelContracts = pgTable("channel_contracts", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
   effectiveAt: timestamp("effective_at", { withTimezone: true }),
   decidedBy: text("decided_by"),
+  // the active version a proposal was made against; accepting is refused once another version became active
+  baseVersion: integer("base_version"),
 }, (t) => [uniqueIndex("channel_contracts_version_idx").on(t.channelId, t.version)]);
 
 export const supplierFeeds = pgTable("supplier_feeds", {

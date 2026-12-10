@@ -20,6 +20,7 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
   const { channel, contract: c, previous, changes, affected } = view;
   const error = typeof sp.error === "string" ? sp.error : null;
   const proposal = c.status === "proposed" || c.status === "rejected";
+  const stale = c.status === "proposed" && c.baseVersion !== null && view.active !== null && view.active.version !== c.baseVersion;
   const breaking = changes.find((x) => x.breakingForProducer && x.after);
   const fixRule = breaking ? channel.rules.findIndex((r) => r.ruleType === breaking.after!.ruleType && r.field === breaking.after!.field) : -1;
   const bisectHref = c.effectiveAt && view.topCategory
@@ -51,10 +52,13 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
           {c.source && <>Source: {c.source} · </>}Recorded by {c.author} on {fmtDay(c.createdAt)}{c.decidedBy && <> · {c.status === "rejected" ? "rejected" : "accepted"} by {c.decidedBy}</>}
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
+          {stale && (
+            <p className="w-full text-sm font-semibold text-attention">⚠ Proposed against v{c.baseVersion}, but v{view.active!.version} is active now: accepting it would undo v{view.active!.version}&apos;s changes. <Link className="link" href={`/channels/${key}/contract`}>Propose it again</Link> on v{view.active!.version}, then reject this one.</p>
+          )}
           {c.status === "proposed" && (
             <form action={decideAction} className="flex gap-2">
               <input type="hidden" name="channel" value={key} /><input type="hidden" name="version" value={c.version} />
-              <button name="decision" value="accept" className="rounded-md bg-[#1f883d] px-3 py-1 font-medium text-white hover:bg-[#1a7f37]">Accept: the channel applies this now</button>
+              {!stale && <button name="decision" value="accept" className="rounded-md bg-[#1f883d] px-3 py-1 font-medium text-white hover:bg-[#1a7f37]">Accept: the channel applies this now</button>}
               <button name="decision" value="reject" className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle">Reject proposal</button>
             </form>
           )}

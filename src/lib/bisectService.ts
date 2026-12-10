@@ -12,6 +12,8 @@ export const DEFAULT_PARAMS: BisectParams = { metric: "revenue", channel: "marke
 
 export async function bisect(params: BisectParams): Promise<{ result: BisectResult; products: number; ms: number }> {
   const t0 = performance.now();
+  // an unknown key would make Postgres reject the enum cast: check it first
+  if (!(s.channelKey.enumValues as readonly string[]).includes(params.channel)) throw new PrError(`Unknown channel ${params.channel}.`);
   const [channel] = await db.select().from(s.channels).where(eq(s.channels.key, params.channel as typeof s.channels.$inferSelect.key));
   if (!channel) throw new PrError(`Unknown channel ${params.channel}.`);
   const { products } = await loadCatalogue();
@@ -57,11 +59,14 @@ export async function bisect(params: BisectParams): Promise<{ result: BisectResu
 }
 
 export async function recordRun(params: BisectParams, out: Awaited<ReturnType<typeof bisect>>): Promise<number> {
+  const top = out.result.candidates[0];
   const [channel] = await db.select({ id: s.channels.id }).from(s.channels).where(eq(s.channels.key, params.channel as typeof s.channels.$inferSelect.key));
   const [run] = await db.insert(s.bisectRuns).values({
     createdAt: new Date(), metric: params.metric, channelId: channel.id,
     filters: { category: params.category, brand: params.brand, from: params.from, to: params.to },
-    changePoint: out.result.changePoint?.date ?? null, topPrId: out.result.candidates[0]?.release.prId ?? null,
+    changePoint: out.result.changePoint?.date ?? null,
+    // a contract candidate carries minus its contract id as prId: store it as the contract, never as a PR number
+    topPrId: top && !top.release.contract ? top.release.prId : null, topContractId: top?.release.contract?.id ?? null,
     candidates: out.result.candidates.length, steps: out.result.steps.length, durationMs: Math.round(out.ms),
   }).returning({ id: s.bisectRuns.id });
   return run.id;

@@ -215,3 +215,24 @@ export function toOdcs(channel: ChannelDef, rules: RuleDef[], meta: ContractMeta
     contractCreatedTs: meta.createdAt,
   };
 }
+
+/**
+ * The parameters of a rule after an edit from the propose form. For the editable bounds the form is the whole truth:
+ * an empty field removes the bound ("no minimum any more"), it does not keep the old one.
+ */
+export function editedParams(rule: RuleDef, input: Record<string, unknown>): { params: Record<string, unknown> } | { error: string } {
+  const out = { ...rule.params };
+  if (rule.ruleType === "range") {
+    delete out.min; delete out.max;
+    if (input.min !== undefined) out.min = input.min;
+    if (input.max !== undefined) out.max = input.max;
+    if (out.min === undefined && out.max === undefined) return { error: "A range needs a minimum or a maximum." };
+  } else if (rule.ruleType === "max_length") {
+    if (input.max === undefined) return { error: "Enter the maximum number of characters." };
+    out.max = input.max;
+  } else if (rule.ruleType === "allowed_values") {
+    if (!Array.isArray(input.values) || !input.values.length) return { error: "Enter at least one allowed value." };
+    out.values = input.values;
+  }
+  return { params: out };
+}
