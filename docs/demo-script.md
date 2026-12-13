@@ -3,7 +3,7 @@
 Covers all five planted incidents ([demo-data.md](demo-data.md)). Start from a fresh database so the PR numbers match:
 
 ```bash
-npm run setup && npm run dev   # http://localhost:3000, acting as "Anna, PIM manager"
+npm run setup && npm run dev   # http://localhost:3000, acting as "Arnav, PIM manager"
 ```
 
 PR numbers below assume this order on a fresh seed (the seeded history is PRs #1–#41).

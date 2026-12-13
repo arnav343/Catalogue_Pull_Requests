@@ -18,7 +18,7 @@ const conflicts = (sup: string) => mergeFeed({
 }).conflicts;
 const suggestAll = (sup: string, memory: Memory = new Map()) => conflicts(sup).map((c) => ({
   c, s: suggest({ field: c.key, attributeType: typeOf.get(c.attributeKey)!, base: c.base, theirs: c.theirs, ours: c.ours,
-    provenance: provenance.get(fieldKey(c.productId!, c.attributeKey, c.locale)), lastChangedBy: "Anna" }, memory, c.key === "description@en" ? 400 : 150),
+    provenance: provenance.get(fieldKey(c.productId!, c.attributeKey, c.locale)), lastChangedBy: "Arnav" }, memory, c.key === "description@en" ? 400 : 150),
 }));
 
 describe("text helpers", () => {
