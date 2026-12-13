@@ -174,7 +174,7 @@ export function buildDataset(seed = SEED): Dataset {
   b.commit(12, "Price rule engine", "rule", "Price rule: Storage Bins +3% list price", "price_rule", inLeaf("LAG").map((p) => [p, "list_price", pct(b.get(p, "list_price"), 1.03)]));
   b.commit(14, "Price rule engine", "rule", "Price rule: Ballpoint Pens +2% list price", "price_rule", inLeaf("KUG").map((p) => [p, "list_price", pct(b.get(p, "list_price"), 1.02)]));
   const cTitleFix = rng.sample(bySupplier("C"), 5);
-  b.commit(17, "Arnav", "user", "Clean up product titles (Warehouse & Operations)", "bulk_import", cTitleFix.map((p) => [p, "name@en", `${b.get(p, "name@en")} – Professional quality`]));
+  b.commit(17, "Anna", "user", "Clean up product titles (Warehouse & Operations)", "bulk_import", cTitleFix.map((p) => [p, "name@en", `${b.get(p, "name@en")} – Professional quality`]));
   // supplier B feed v1
   const bV1 = b.commit(20, "Supplier bot", "supplier", "Supplier B feed v1 import", "supplier_feed", [
     ...rng.sample(bySupplier("B"), 25).map((p) => [p, "net_price", pct(b.get(p, "net_price"), rng.float(0.97, 1.05))] as [GeneratedProduct, string, Value]),
@@ -193,7 +193,7 @@ export function buildDataset(seed = SEED): Dataset {
   ], { sourceRef: "erp-weights-2026-10-02.csv", tag: "incident-5" });
 
   const cDesc = rng.sample(bySupplier("C").filter((p) => !cTitleFix.includes(p)), 8);
-  b.commit(33, "Arnav", "user", "Rewrite weak descriptions (Warehouse & Operations)", "bulk_import", cDesc.map((p) => [p, "description@en", `${b.get(p, "description@en")} Robust, durable and in stock for immediate delivery.`]));
+  b.commit(33, "Anna", "user", "Rewrite weak descriptions (Warehouse & Operations)", "bulk_import", cDesc.map((p) => [p, "description@en", `${b.get(p, "description@en")} Robust, durable and in stock for immediate delivery.`]));
   b.commit(36, "ERP import", "import", "ERP stock sync", "bulk_import", rng.sample(products, 40).map((p) => [p, "stock_status", rng.pick(["in_stock", "low_stock", "out_of_stock"])]), { sourceRef: "erp-stock-d36" });
   // supplier A feed v1
   const aV1 = b.commit(40, "Supplier bot", "supplier", "Supplier A feed v1 import", "supplier_feed", [
@@ -205,7 +205,7 @@ export function buildDataset(seed = SEED): Dataset {
   // Incident 1 prep: manual fixes on supplier A products after v1 (25 will conflict with v2)
   const aPool = rng.shuffle(office.filter((p) => p.leaf.code !== "KOP"));
   const nameFix = aPool.slice(0, 10), descFix = aPool.slice(10, 18), matFix = aPool.slice(18, 25), sizeFix = aPool.slice(25, 35);
-  const m1 = b.commit(42, "Arnav", "user", "Fix inconsistent product titles (Office)", "bulk_import", nameFix.map((p) => [p, "name@en", `${b.get(p, "brand")} ${(b.get(p, "name@en") as string).replace(`${b.get(p, "brand")} `, "")} – Brand quality`]));
+  const m1 = b.commit(42, "Anna", "user", "Fix inconsistent product titles (Office)", "bulk_import", nameFix.map((p) => [p, "name@en", `${b.get(p, "brand")} ${(b.get(p, "name@en") as string).replace(`${b.get(p, "brand")} `, "")} – Brand quality`]));
 
   // Incident 5 continued: translation agency regenerates fr/es descriptions and copies the wrong weight
   const mailers = inLeaf("VTA");
@@ -218,7 +218,7 @@ export function buildDataset(seed = SEED): Dataset {
   b.commit(49, "Price rule engine", "rule", "Promo: Packing Tape −5% list price", "price_rule", inLeaf("KLE").map((p) => [p, "list_price", pct(b.get(p, "list_price"), 0.95)]));
   const m3 = b.commit(51, "Tom", "user", "Correct material data (Office)", "bulk_import", matFix.map((p) => [p, "material", b.get(p, "material") === "Recycled paper" ? "Paper" : "Recycled paper"]));
   b.commit(52, "ERP import", "import", "ERP stock sync", "bulk_import", rng.sample(products, 40).map((p) => [p, "stock_status", rng.pick(["in_stock", "low_stock", "out_of_stock"])]), { sourceRef: "erp-stock-d52" });
-  b.commit(53, "Arnav", "user", "Standardise size notation (Office)", "bulk_import", sizeFix.map((p) => [p, "size", `${b.get(p, "size")} (Standard)`]));
+  b.commit(53, "Anna", "user", "Standardise size notation (Office)", "bulk_import", sizeFix.map((p) => [p, "size", `${b.get(p, "size")} (Standard)`]));
 
   // ---- Window around the incident-4 release: harmless releases before and after ----
   const copyPaper = inLeaf("KOP");
@@ -237,7 +237,7 @@ export function buildDataset(seed = SEED): Dataset {
   harmless.push(b.commit(64, "ERP import", "import", "Supplier lead times update", "bulk_import", rng.sample(products, 30).map((p) => [p, "lead_time_days", rng.int(1, 21)]), { sourceRef: "erp-leadtimes-d64" }));
   harmless.push(b.commit(66, "ERP import", "import", "ERP stock sync", "bulk_import", rng.sample(products, 40).map((p) => [p, "stock_status", rng.pick(["in_stock", "low_stock", "out_of_stock"])]), { sourceRef: "erp-stock-d66" }));
   harmless.push(b.commit(68, "Price rule engine", "rule", "MAP adjustment: Cleaners", "price_rule", inLeaf("REI").map((p) => [p, "min_advertised_price", pct(b.get(p, "list_price"), 0.78)])));
-  harmless.push(b.commit(69, "Arnav", "user", "Correct warranty data on envelopes", "bulk_import", rng.sample(inLeaf("BRU"), 5).map((p) => [p, "warranty_years", 0])));
+  harmless.push(b.commit(69, "Anna", "user", "Correct warranty data on envelopes", "bulk_import", rng.sample(inLeaf("BRU"), 5).map((p) => [p, "warranty_years", 0])));
 
   // ---- Later history ----
   b.commit(72, "ERP import", "import", "ERP stock sync", "bulk_import", rng.sample(products, 40).map((p) => [p, "stock_status", rng.pick(["in_stock", "low_stock", "out_of_stock"])]), { sourceRef: "erp-stock-d72" });
@@ -246,7 +246,7 @@ export function buildDataset(seed = SEED): Dataset {
   b.commit(77, "Price rule engine", "rule", "Price rule: Work Gloves +4% list price", "price_rule", inLeaf("HAN").map((p) => [p, "list_price", pct(b.get(p, "list_price"), 1.04)]));
   b.commit(80, "ERP import", "import", "ERP stock sync", "bulk_import", rng.sample(products, 40).map((p) => [p, "stock_status", rng.pick(["in_stock", "low_stock", "out_of_stock"])]), { sourceRef: "erp-stock-d80" });
   const cNameFix = rng.sample(bySupplier("C").filter((p) => !cTitleFix.includes(p)), 6);
-  b.commit(82, "Arnav", "user", "Fix titles for cleaning products", "bulk_import", cNameFix.map((p) => [p, "name@en", `${b.get(p, "name@en")} (concentrate)`]));
+  b.commit(82, "Anna", "user", "Fix titles for cleaning products", "bulk_import", cNameFix.map((p) => [p, "name@en", `${b.get(p, "name@en")} (concentrate)`]));
   b.commit(84, "Translation import", "import", "English title review (storage bins)", "bulk_import", inLeaf("LAG").slice(0, 8).map((p) => [p, "name@en", `${b.get(p, "name@en")} (stackable)`]), { sourceRef: "translations-batch-19.xlsx" });
   b.commit(86, "Price rule engine", "rule", "MAP update: Thermal Transfer Ribbons", "price_rule", inLeaf("TTB").map((p) => [p, "min_advertised_price", pct(b.get(p, "list_price"), 0.82)]));
   b.commit(88, "Tom", "user", "Lead time corrections after supplier call", "bulk_import", rng.sample(bySupplier("C"), 4).map((p) => [p, "lead_time_days", 5]));

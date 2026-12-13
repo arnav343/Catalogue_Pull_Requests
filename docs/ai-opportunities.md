@@ -36,7 +36,7 @@ write layer for AI on product data"**, which is a bigger and more defensible bus
 | Channels as data | 5 channels (marketplace, B2B shop, ads, PDF, translations) with mappings and rules (`required`, `allowed_values`, `max_length`, `range`, `gte_field`, `all_locales`, `regex`, `not_empty_facet`…) | `src/lib/seed/channels.ts`, `channels/engine.ts` |
 | Verification engines | Impact preview, fuzzer (11 scenarios), three-way merge, revert, bisect (change point + diff-in-diff), blame (pattern-based copies) | `src/lib/*` |
 | LLM today | Explanations only: compact facts in, Zod-validated JSON out, template fallback, memo cache, `effort: "low"` | `src/lib/llm.ts`, `explain.ts` |
-| Users | Demo personas (Arnav PIM manager, Supplier bot, Price rule engine); no auth | `src/lib/users.ts` |
+| Users | Demo personas (Anna PIM manager, Supplier bot, Price rule engine); no auth | `src/lib/users.ts` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find cause, bad changes caught | `src/lib/metrics.ts` |
 
 ### Manual work and bottlenecks that are still there
@@ -74,7 +74,7 @@ the business impact, the effort, and the risks. Effort assumes the current two-p
 - **Solution.** An agent picks a cluster of failures and drafts a PR that fixes them. It is not allowed to open the
   PR until the impact preview shows `fixedErrors > 0`, `newErrors = 0` and `manualOverwritten = 0`, and the
   fuzzer shows no new fragile cases.
-- **User journey.** Arnav opens `/channels` → "PDF catalogue: 3 descriptions over 400 characters" → **Draft fix**.
+- **User journey.** Anna opens `/channels` → "PDF catalogue: 3 descriptions over 400 characters" → **Draft fix**.
   Thirty seconds later a PR appears, authored by "Fix-it agent". It has shortened descriptions, the green impact
   box "3 errors fixed, 0 new", and a rationale per product. She edits one sentence and merges.
 - **Agent workflow.** Plan (group failures by rule and field) → propose values → **call `computeImpact`** → read
@@ -102,7 +102,7 @@ the business impact, the effort, and the risks. Effort assumes the current two-p
   supplier's new facts. A second check verifies that every number, unit and claim in the result appears in at least
   one of the inputs (no invention), and that the result passes the channel rules (length, locale).
 - **User journey.** In the conflicts tab, each text conflict shows a third column, "✨ Merged", with highlighted
-  additions. Arnav accepts all merged suggestions in bulk, or picks per row.
+  additions. Anna accepts all merged suggestions in bulk, or picks per row.
 - **Agent workflow.** Generate → fact-diff validator (deterministic) → channel validation → present with a
   confidence score. On failure, fall back to the current binary choice.
 - **Technical.** `resolution: "custom"` already exists in the schema. Add `merge/semantic.ts` with a Zod schema
@@ -140,7 +140,7 @@ the business impact, the effort, and the risks. Effort assumes the current two-p
   4. matches SKUs by GTIN, part number and name;
   5. outputs a normal supplier feed, which then goes through the existing three-way merge PR.
 - **User journey.** Drag a supplier file onto `/supplier-feeds`. The agent shows the mapping with confidence
-  ("`Farbe` → colour, 98%"). Arnav confirms the 3 uncertain ones. A feed PR opens with conflicts and impact.
+  ("`Farbe` → colour, 98%"). Anna confirms the 3 uncertain ones. A feed PR opens with conflicts and impact.
 - **Agents.** Parser (deterministic plus LLM for odd layouts), Mapper (LLM plus memory), Normaliser (LLM
   constrained to the enum options), Matcher (deterministic first, LLM for leftovers), Verifier (row counts,
   value ranges, impact preview).
