@@ -17,7 +17,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 ```bash
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
-npm run dev     # http://localhost:3000
+npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
 npm test        # 129 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 

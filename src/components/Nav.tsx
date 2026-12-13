@@ -12,6 +12,7 @@ const ITEMS = [
   { href: "/agents", label: "Agents", icon: "🤖" },
   { href: "/activity", label: "Activity", icon: "◷" },
   { href: "/metrics", label: "Metrics", icon: "◔" },
+  { href: "/", label: "Product tour", icon: "✦" },
 ];
 
 /** The links themselves; `path` is null in the prerendered fallback (no active item yet). */
