@@ -64,7 +64,35 @@ export async function getProduct(sku: string) {
     from changes ch join commits c on c.id = ch.commit_id
     where ch.product_id = ${product.id}
     group by c.id order by c.id desc limit 30`);
-  return { product, fields: [...fields], history: [...history] };
+  // no values on main: a new SKU proposed by a supplier-feed PR (its row exists so the PR can point to it)
+  const proposal = fields.length ? null : await proposalFor(product.id);
+  return { product, fields: [...fields], history: [...history], live: fields.length > 0, proposal };
+}
+
+export interface ProductProposal {
+  prId: number; status: string; title: string;
+  values: Array<{ attribute_key: string; label: string; unit: string | null; locale: string; value: unknown }>;
+}
+
+/** The pull request that proposes a product that is not on main yet (an open one first, otherwise the latest). */
+export async function proposalFor(productId: number): Promise<ProductProposal | null> {
+  const [pr] = await db.execute<{ id: number; status: string; title: string }>(sql`
+    select pr.id, pr.status::text as status, pr.title from pull_requests pr
+    where exists (select 1 from pr_changes c where c.pr_id = pr.id and c.product_id = ${productId})
+    order by (pr.status = 'open') desc, pr.id desc limit 1`);
+  if (!pr) return null;
+  const values = await db.execute<ProductProposal["values"][number]>(sql`
+    select c.attribute_key, a.label, a.unit, c.locale, coalesce(c.custom_value, c.proposed_value) as value
+    from pr_changes c join attributes a on a.key = c.attribute_key
+    where c.pr_id = ${pr.id} and c.product_id = ${productId}
+    order by array_position(array(select key from attributes order by ctid), c.attribute_key), c.locale`);
+  return { prId: pr.id, status: pr.status, title: pr.title, values: [...values] };
+}
+
+/** Products that are live on main (have values). New SKUs proposed by an unmerged supplier-feed PR are not. */
+export async function liveProductCount(): Promise<number> {
+  const [r] = await db.execute<{ n: number }>(sql`select count(distinct product_id)::int as n from field_state`);
+  return r?.n ?? 0;
 }
 
 export type CommitListRow = {

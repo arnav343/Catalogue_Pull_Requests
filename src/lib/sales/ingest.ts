@@ -54,7 +54,7 @@ export function validateSales(raw: unknown[], products: Map<string, number>, cha
     if (!parsed.success) { add(`${where}: ${parsed.error.issues.map((x) => x.message).join("; ")}.`); return; }
     const row = parsed.data;
     const productId = products.get(row.sku);
-    if (productId === undefined) { add(`${where}: unknown SKU "${row.sku}".`); return; }
+    if (productId === undefined) { add(`${where}: unknown SKU "${row.sku}" (or a new product that is not merged yet).`); return; }
     const channelId = channels.get(row.channel);
     if (channelId === undefined) { add(`${where}: unknown channel "${row.channel}" (use ${[...channels.keys()].join(", ")}).`); return; }
     const key = `${row.date}|${productId}|${channelId}`;

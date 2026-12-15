@@ -16,6 +16,18 @@ export default async function EditProductPage({ params, searchParams }: { params
   const sp = await searchParams;
   const data = await getProduct(sku);
   if (!data) notFound();
+  if (!data.live) {
+    return (
+      <div className="max-w-4xl">
+        <p className="mb-2 text-muted"><Link href="/catalogue" className="link">Catalogue</Link> / <Link href={`/catalogue/${encodeURIComponent(sku)}`} className="link">{sku}</Link> / edit</p>
+        <PageHeader title={<>Edit <span className="font-mono font-normal text-muted">{sku}</span></>} />
+        <div className="rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-3">
+          {sku} is a new product that is not on main yet, so there is nothing to edit.
+          {data.proposal && <> Review or change its values in <Link className="link" href={`/pull-requests/${data.proposal.prId}?tab=files`}>pull request #{data.proposal.prId}</Link>.</>}
+        </div>
+      </div>
+    );
+  }
   const [attributes, openPrs] = await Promise.all([loadAttributes(), openPrsTouchingProduct(data.product.id)]);
   const current = new Map(data.fields.map((f) => [feedKey(f.attribute_key, f.locale), f.value]));
   const text = (key: string) => { const v = current.get(key); return v === null || v === undefined ? "" : formatValue(v); };

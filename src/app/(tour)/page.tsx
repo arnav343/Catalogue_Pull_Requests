@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import { asc, count, eq } from "drizzle-orm";
 import { db } from "@/db/client";
-import { channels, products, pullRequests, supplierFeeds } from "@/db/schema";
+import { channels, pullRequests, supplierFeeds } from "@/db/schema";
+import { liveProductCount } from "@/lib/queries/catalogue";
 import { loadMetrics } from "@/lib/metrics";
 import { Pitch, type PitchStats } from "./pitch";
 
@@ -16,7 +17,7 @@ export const metadata: Metadata = {
 export default async function PitchPage() {
   await connection();
   const [[p], [merged], [feeds], channelRows, m] = await Promise.all([
-    db.select({ n: count() }).from(products),
+    liveProductCount().then((n) => [{ n }]), // live products only, not new SKUs waiting in a feed PR
     db.select({ n: count() }).from(pullRequests).where(eq(pullRequests.status, "merged")),
     db.select({ n: count() }).from(supplierFeeds),
     db.select({ key: channels.key, name: channels.name }).from(channels).orderBy(asc(channels.id)),

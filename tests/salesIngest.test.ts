@@ -29,7 +29,7 @@ describe("validateSales", () => {
     ], products, channels);
     expect(res.rows).toEqual([]);
     expect(res.errors).toEqual([
-      'Row 2: unknown SKU "NOPE-1".',
+      'Row 2: unknown SKU "NOPE-1" (or a new product that is not merged yet).',
       'Row 3: unknown channel "pdf_catalogue" (use marketplace, b2b_shop, ads).',
       "Row 4: date is not a real day.",
       "Row 5: units must be 0 or more.",

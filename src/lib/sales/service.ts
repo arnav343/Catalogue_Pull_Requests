@@ -28,7 +28,9 @@ export async function salesStatus(): Promise<SalesStatus> {
 /** Lookups for validation: SKU → product id, selling channel key → channel id. */
 async function lookups() {
   const [products, channels] = await Promise.all([
-    db.select({ id: s.products.id, sku: s.products.sku }).from(s.products),
+    // live products only: a new SKU waiting in an open feed PR cannot have sales yet
+    db.select({ id: s.products.id, sku: s.products.sku }).from(s.products)
+      .where(sql`exists (select 1 from field_state f where f.product_id = ${s.products.id})`),
     db.select({ id: s.channels.id, key: s.channels.key }).from(s.channels).where(inArray(s.channels.key, SELLING_CHANNELS)),
   ]);
   return { products: new Map(products.map((p) => [p.sku, p.id])), channels: new Map(channels.map((c) => [String(c.key), c.id])) };

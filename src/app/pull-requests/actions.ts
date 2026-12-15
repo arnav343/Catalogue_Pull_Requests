@@ -77,7 +77,9 @@ export async function openProductEdit(form: FormData) {
   const back = "/pull-requests/new?kind=manual_edit";
   if (!sku) redirect(withError(back, "Type a SKU."));
   const { products } = await loadCatalogue();
-  if (![...products.values()].some((p) => p.sku === sku)) redirect(withError(back, `Unknown SKU "${sku}".`));
+  const found = [...products.values()].find((p) => p.sku === sku);
+  if (!found) redirect(withError(back, `Unknown SKU "${sku}".`));
+  if (!Object.keys(found.fields).length) redirect(withError(back, `${sku} is a new product that is not merged yet: change it in its supplier-feed pull request.`));
   redirect(`/catalogue/${encodeURIComponent(sku)}/edit`);
 }
 
@@ -97,6 +99,7 @@ export async function createManualEditPr(form: FormData) {
   const [attributes, { products }] = await Promise.all([loadAttributes(), loadCatalogue()]);
   const product = [...products.values()].find((p) => p.sku === sku);
   if (!product) redirect(withError("/pull-requests/new?kind=manual_edit", `Unknown SKU "${sku}".`));
+  if (!Object.keys(product.fields).length) redirect(withError(`/catalogue/${encodeURIComponent(sku)}`, `${sku} is not merged yet: change it in its supplier-feed pull request.`));
   const res = generateManualEditPr(product, attributes, edits);
   if (res.errors.length) redirect(withError(back, res.errors.slice(0, 5).join(" ")));
   await create("manual_edit", title, res.proposals, back, description);
