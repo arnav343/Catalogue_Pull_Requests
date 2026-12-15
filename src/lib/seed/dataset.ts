@@ -271,8 +271,17 @@ export function buildDataset(seed = SEED): Dataset {
     // skip products whose images the DAM sync already changed, so the only conflicts are the 25 manual fixes
     for (const p of rng.sample(others.filter((x) => !damProducts.includes(x)), 25)) { const r = rows.get(p.sku)!; r.images_count = (r.images_count as number) + 1; }
   }, Array.from({ length: 5 }, (_, i) => {
-    const t = office[i];
-    return { sku: `KUG-${2001 + i}`, data: { ...Object.fromEntries(SUPPLIER_FIELDS.map((k) => [k, b.get(t, k)])), "name@en": `${t.values.brand} gel pen M, black, ${10 * (i + 1)} pcs`, gtin: null, manufacturer_part_no: `NEW-${3001 + i}` } };
+    // new SKUs: black gel pens, built from a ballpoint pen of the same supplier so every field fits the name
+    // (brand, material, dimensions, photo); colour, size, pack size, weight and texts are the gel pen's own
+    const t = inLeaf("KUG")[i];
+    const qty = 10 * (i + 1);
+    const weight = round2(0.012 * qty); // 12 g per gel pen
+    const name = `${t.values.brand} gel pen M, black, ${qty} pcs`;
+    return { sku: `KUG-${2001 + i}`, data: {
+      ...Object.fromEntries(SUPPLIER_FIELDS.map((k) => [k, b.get(t, k)])),
+      "name@en": name, "description@en": productDescription(name, "en", qty, String(b.get(t, "material")), weight),
+      colour: "Black", size: "M", pack_qty: qty, weight_kg: weight, gtin: null, manufacturer_part_no: `NEW-${3001 + i}`,
+    } };
   }), rng.sample(office.filter((p) => !nameFix.includes(p) && !descFix.includes(p) && !matFix.includes(p)), 3).map((p) => p.sku));
   const feedBv2 = v2(feedBv1, (rows) => {
     for (const p of rng.sample(bySupplier("B"), 30)) { const r = rows.get(p.sku)!; r.net_price = pct(r.net_price, rng.float(0.97, 1.04)); }
