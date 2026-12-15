@@ -1,0 +1,117 @@
+// Per-product review of a pull request (pure): keep, leave out or fix each breaking product before merging.
+// A "fix" replaces the proposed value of one PR row with a value the reviewer chose; the impact preview then re-checks it.
+import { checkRecord, render, type ChannelDef, type Issue, type ProductState } from "../channels/engine";
+import { feedKey, normalizeValue, valuesEqual, type Value } from "../values";
+import type { Impact } from "./impact";
+
+export type Decision = "keep" | "left_out" | "fixed";
+
+interface ReviewRow {
+  id: number; productId: number; attributeKey: string; locale: string;
+  conflict: boolean; excluded: boolean; resolution: string | null;
+  baseValue: unknown; proposedValue: unknown; customValue: unknown;
+}
+
+/** A row's review decision. Conflict resolutions belong to the supplier merge, so they never count as a fix. */
+export function rowDecision(r: Pick<ReviewRow, "excluded" | "conflict" | "resolution">): Decision {
+  if (r.excluded) return "left_out";
+  if (!r.conflict && r.resolution === "custom") return "fixed";
+  return "keep";
+}
+
+/** A product's decision: left out if any row is, otherwise fixed if any row is. */
+export function productDecision(rows: Pick<ReviewRow, "excluded" | "conflict" | "resolution">[]): Decision {
+  const d = rows.map(rowDecision);
+  return d.includes("left_out") ? "left_out" : d.includes("fixed") ? "fixed" : "keep";
+}
+
+export interface ReviewCounts { fixedProducts: number; leftOutProducts: number; fixedRows: number; leftOutRows: number }
+
+export function reviewCounts(rows: ReviewRow[]): ReviewCounts {
+  const byProduct = new Map<number, ReviewRow[]>();
+  for (const r of rows) (byProduct.get(r.productId) ?? byProduct.set(r.productId, []).get(r.productId)!).push(r);
+  const decisions = [...byProduct.values()].map(productDecision);
+  return {
+    fixedProducts: decisions.filter((d) => d === "fixed").length,
+    leftOutProducts: decisions.filter((d) => d === "left_out").length,
+    fixedRows: rows.filter((r) => rowDecision(r) === "fixed").length,
+    leftOutRows: rows.filter((r) => r.excluded).length,
+  };
+}
+
+export interface FixSuggestion { rowId: number; value: Value; why: string }
+
+/** The PR attribute (and locale) a channel output field is copied from, when the mapping copies it 1:1. */
+function sourceOf(channel: ChannelDef, outputField: string): { attributeKey: string; locale: string } | null {
+  const m = channel.mappings.find((x) => x.outputField === outputField);
+  if (!m || (m.transform !== "number" && m.transform !== "text")) return null;
+  return { attributeKey: m.attributeKey, locale: typeof m.params.locale === "string" ? m.params.locale : "" };
+}
+
+/** Shortens text to at most `max` characters, at a word boundary when there is one. */
+export function shortenText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max);
+  if (s[max] === " ") return cut.replace(/[\s,;:\-–]+$/, ""); // the cut already ends on a whole word
+  const space = cut.lastIndexOf(" ");
+  return (space > max * 0.5 ? cut.slice(0, space) : cut).replace(/[\s,;:\-–]+$/, "");
+}
+
+/** A candidate value for the rule this issue broke, or null when there is no safe mechanical fix. */
+function candidate(issue: Issue, channel: ChannelDef, record: ReturnType<typeof render>, current: Value): { value: Value; why: string } | null {
+  const rule = channel.rules[issue.ruleIndex];
+  const p = rule.params;
+  switch (rule.ruleType) {
+    case "gte_field": {
+      const other = record.fields[String(p.other)];
+      if (other === null || other === undefined || !Number.isFinite(Number(other))) return null;
+      return { value: Number(other), why: `${String(p.other).replace(/_/g, " ")} (${other})` };
+    }
+    case "range": {
+      const n = Number(current);
+      if (current === null || !Number.isFinite(n)) return null;
+      if (p.min !== undefined && n < Number(p.min)) return { value: Number(p.min), why: `the channel minimum (${p.min})` };
+      if (p.max !== undefined && n > Number(p.max)) return { value: Number(p.max), why: `the channel maximum (${p.max})` };
+      return null;
+    }
+    case "max_length": {
+      if (typeof current !== "string") return null;
+      const max = Number(p.max);
+      return { value: shortenText(current, max), why: `shortened to ${max} characters` };
+    }
+    default:
+      return null; // allowed values, regex, facets, translations: a person has to choose the value
+  }
+}
+
+/**
+ * Suggested fixes for the products this PR breaks: one per PR row whose new value breaks a channel rule that has a
+ * mechanical fix (price below the minimum advertised price, out of range, too long). Every suggestion is re-checked:
+ * it is offered only if the rule passes with it on that channel.
+ */
+export function suggestFixes(channels: ChannelDef[], impact: Impact, rows: ReviewRow[]): Map<number, FixSuggestion> {
+  const out = new Map<number, FixSuggestion>();
+  const byField = new Map(rows.filter((r) => !r.conflict && !r.excluded).map((r) => [`${r.productId}|${feedKey(r.attributeKey, r.locale)}`, r]));
+  for (const pid of impact.breakingProductIds) {
+    const after = impact.after.get(pid);
+    const pi = impact.productIssues.get(pid);
+    if (!after || !pi) continue;
+    const isNew = (i: Issue) => !pi.before.some((b) => b.channel === i.channel && b.ruleIndex === i.ruleIndex);
+    for (const issue of pi.after.filter((i) => i.severity === "error" && isNew(i))) {
+      const channel = channels.find((c) => c.key === issue.channel);
+      if (!channel) continue;
+      const src = sourceOf(channel, issue.field);
+      if (!src) continue;
+      const key = feedKey(src.attributeKey, src.locale);
+      const row = byField.get(`${pid}|${key}`);
+      if (!row || out.has(row.id)) continue;
+      const c = candidate(issue, channel, render(channel, after), normalizeValue(after.fields[key]));
+      if (!c || valuesEqual(c.value, after.fields[key])) continue;
+      // re-check: the rule must pass on this channel with the suggested value
+      const fixed: ProductState = { ...after, fields: { ...after.fields, [key]: c.value } };
+      if (checkRecord(channel.rules[issue.ruleIndex], render(channel, fixed)) !== null) continue;
+      out.set(row.id, { rowId: row.id, value: c.value, why: `${channel.name}: ${c.why}` });
+    }
+  }
+  return out;
+}

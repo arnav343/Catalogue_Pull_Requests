@@ -18,7 +18,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 129 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 136 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -38,6 +38,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Pull requests | Create from a CSV import, price rule, category remap or enum value rename; nothing is published until merged | `/pull-requests/new` |
 | Single product edit | Edit any field of one product (all languages) in a form; changed fields highlighted, warning if an open PR already changes the field; creates a `manual_edit` PR that goes through the same preview and merge. Merged edits count as manual fixes, so supplier merges protect them | product page → *Edit*, or `/pull-requests/new` |
 | Impact preview | Per channel: new/fixed errors, listings rejected or restored, filters that go empty; product-by-product diff with channel output before → after; merge, reject, or merge without the breaking products | `/pull-requests/[id]` |
+| Per-product review | On *Products changed*, each breaking product gets **Keep**, **Leave out** or **Fix**. Fix replaces the proposed value of one field (e.g. fix 8 of 18 price changes, leave out 10); a suggested value is offered when the broken rule has a mechanical fix (price at the minimum advertised price, within a range, text shortened to the limit) and is checked against that rule first. The impact preview re-checks every fixed value; *Your review* in the merge panel counts fixed, left out and still breaking. The merged PR shows "N values fixed in review, M changes held back" (`pr/review.ts`) | `/pull-requests/[id]?tab=files&breaking=1` |
 | Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`src/lib/fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
 | Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged. When a new feed sends exactly a value the team fixed by hand, it is reported as **"supplier caught up with your fix"** | `/supplier-feeds` |
 | Channel contracts | Each channel's rules are a versioned contract, exportable as **ODCS v3.2** JSON (Open Data Contract Standard). When a channel announces a rule change, record it as a proposal: every change is classified (tightens / loosens, breaking for us or not, rule IDs after datacontract-cli's model) and the page lists exactly which listings it would reject on today's catalogue, before it takes effect. Accept makes it the channel's rules; history shows what each version rejected (`contracts.ts`) | `/channels/[key]/contract` |

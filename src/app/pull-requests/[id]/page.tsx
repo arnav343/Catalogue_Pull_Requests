@@ -11,7 +11,8 @@ import type { ChannelDef, Issue } from "@/lib/channels/engine";
 import { formatValue, valuesEqual } from "@/lib/values";
 import { Badge, Box, CommitLink, Contrast, EmptyState, ProductImage, ValueView, fmtDate } from "@/components/ui";
 import { KindBadge, StatusBadge } from "../badges";
-import { mergePr, rejectPr, revertPr } from "../actions";
+import { fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr } from "../actions";
+import { productDecision, reviewCounts, suggestFixes, type Decision, type FixSuggestion, type ReviewCounts } from "@/lib/pr/review";
 import { ConflictsTab } from "./conflicts";
 import { agentRunForPr } from "@/lib/agents/fixitService";
 import { prReadout, revenueAtRiskForPr } from "@/lib/readoutService";
@@ -42,7 +43,10 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const explanation = await explainPr(facts);
   const nameOf = (pid: number) => formatValue(catalogue.products.get(pid)?.fields["name@en"] ?? null);
   const imageOf = (pid: number) => catalogue.products.get(pid)?.fields.image_url ?? null;
-  const unresolved = conflicts.filter((r) => !r.resolution).length;
+  const unresolved = conflicts.filter((r) => !r.resolution && !r.excluded).length;
+  const review = reviewCounts(rows);
+  // suggested fixes are re-checked against the channel rule before they are offered (open PRs only)
+  const suggestions = pr.status === "open" ? suggestFixes(channels, impact, rows) : new Map<number, FixSuggestion>();
   const manualFixesOverwritten = rows.filter((r) => !r.excluded && r.conflict && r.resolution === "take_theirs").length;
   // "without review": every row exactly as proposed, nothing left out, no conflict decisions
   const asProposed = rows.map((r) => ({ productId: r.productId, attributeKey: r.attributeKey, locale: r.locale, baseValue: r.baseValue as never, proposedValue: r.proposedValue as never }))
@@ -93,7 +97,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
             </div>
           </Box>
         </div>
-        <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} unresolved={unresolved} ms={impact.ms} />
+        <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} unresolved={unresolved} ms={impact.ms} review={review} />
       </div>
 
       <div className="mt-6 flex gap-1 border-b border-border">
@@ -109,7 +113,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         {tab === "stress" && <StressTest report={stress} />}
         {tab === "results" && <ResultsTab prId={pr.id} data={results} impact={impact} names={channelNames} selected={one(sp.rch)} />}
         {tab === "impact" && <ImpactDetails impact={impact} channels={channels} prId={pr.id} />}
-        {tab === "files" && <FilesChanged prId={pr.id} rows={rows} impact={impact} channels={channels} nameOf={nameOf} imageOf={imageOf}
+        {tab === "files" && <FilesChanged prId={pr.id} open={pr.status === "open"} rows={rows} impact={impact} channels={channels} nameOf={nameOf} imageOf={imageOf} suggestions={suggestions}
           filter={{ attr: one(sp.attr), channel: one(sp.channel), breaking: one(sp.breaking) === "1", page: Number(one(sp.page)) || 1 }} />}
       </div>
     </div>
@@ -147,8 +151,8 @@ function ImpactCards({ impact, channels }: { impact: Impact; channels: ChannelDe
   );
 }
 
-function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved, ms }: {
-  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; unresolved: number; ms: number;
+function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved, ms, review }: {
+  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; unresolved: number; ms: number; review: ReviewCounts;
 }) {
   if (status === "merged") {
     return (
@@ -175,6 +179,17 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved,
     <Box title="Review">
       <div className="flex flex-col gap-2 p-4">
         {blocked && <p className="text-attention">Resolve {unresolved} conflict{unresolved === 1 ? "" : "s"} before merging.</p>}
+        {(review.fixedProducts > 0 || review.leftOutProducts > 0 || breaking > 0) && (
+          <div className="rounded-md border border-border bg-subtle px-3 py-2 text-xs">
+            <div className="font-semibold">Your review</div>
+            <div className="mt-1 flex flex-wrap gap-1">
+              {review.fixedProducts > 0 && <Badge tone="success">✎ {review.fixedProducts} fixed</Badge>}
+              {review.leftOutProducts > 0 && <Badge>⏸ {review.leftOutProducts} left out</Badge>}
+              <Badge tone={breaking ? "danger" : "success"}>{breaking ? `${breaking} still breaking` : "0 breaking"}</Badge>
+            </div>
+            {breaking > 0 && <Link className="link mt-1 inline-block" href={`/pull-requests/${prId}?tab=files&breaking=1`}>Keep, leave out or fix each product →</Link>}
+          </div>
+        )}
         <form action={mergePr}><input type="hidden" name="id" value={prId} />
           <button disabled={blocked} className={`w-full rounded-md px-3 py-1.5 font-medium text-white ${breaking ? "bg-[#cf222e] hover:bg-[#a40e26]" : "bg-[#1f883d] hover:bg-[#1a7f37]"} disabled:opacity-50`}>
             {breaking ? `Merge anyway (${breaking} breaking)` : "Approve & merge"}
@@ -233,11 +248,15 @@ function ImpactDetails({ impact, channels, prId }: { impact: Impact; channels: C
   );
 }
 
-function FilesChanged({ prId, rows, impact, channels, nameOf, imageOf, filter }: {
-  prId: number; rows: PrRow[]; impact: Impact; channels: ChannelDef[]; nameOf: (id: number) => string; imageOf: (id: number) => unknown;
-  filter: { attr: string; channel: string; breaking: boolean; page: number };
+function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, suggestions, filter }: {
+  prId: number; open: boolean; rows: PrRow[]; impact: Impact; channels: ChannelDef[]; nameOf: (id: number) => string; imageOf: (id: number) => unknown;
+  suggestions: Map<number, FixSuggestion>; filter: { attr: string; channel: string; breaking: boolean; page: number };
 }) {
   const breaking = new Set(impact.breakingProductIds);
+  const decisionOf = new Map<number, Decision>();
+  for (const pid of new Set(rows.map((r) => r.productId))) decisionOf.set(pid, productDecision(rows.filter((r) => r.productId === pid)));
+  // products that need (or had) a review decision: breaking now, fixed or left out
+  const reviewed = (pid: number) => breaking.has(pid) || decisionOf.get(pid) !== "keep";
   const newIssueProducts = (key: string) => new Set(impact.channels.find((c) => c.key === key)?.newErrors.map((i) => i.productId).filter((x): x is number => x !== null)
     .concat(impact.channels.find((c) => c.key === key)?.facetsEmptied.length ? impact.breakingProductIds : []));
   const channelSet = filter.channel ? newIssueProducts(filter.channel) : null;
@@ -249,12 +268,16 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, imageOf, filter }:
     (byProduct.get(r.productId) ?? byProduct.set(r.productId, []).get(r.productId)!).push(r);
   }
   let ids = [...byProduct.keys()];
-  if (filter.breaking) ids = ids.filter((pid) => breaking.has(pid));
+  if (filter.breaking) ids = ids.filter(reviewed);
+  // breaking products first, then the ones already decided, then the rest
+  const rank = (pid: number) => (breaking.has(pid) ? 0 : reviewed(pid) ? 1 : 2);
+  ids.sort((a, b) => rank(a) - rank(b));
   if (channelSet) ids = ids.filter((pid) => channelSet.has(pid));
   const pages = Math.max(1, Math.ceil(ids.length / PER_PAGE));
   const page = Math.min(filter.page, pages);
   const shown = ids.slice((page - 1) * PER_PAGE, page * PER_PAGE);
   const q = (over: Record<string, string>) => `/pull-requests/${prId}?${new URLSearchParams({ tab: "files", attr: filter.attr, channel: filter.channel, breaking: filter.breaking ? "1" : "", ...over })}`;
+  const back = q({ page: String(page) });
 
   return (
     <div>
@@ -268,7 +291,7 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, imageOf, filter }:
           <option value="">All attributes</option>
           {attrs.map((a) => <option key={a} value={a}>{a}</option>)}
         </select>
-        <label className="flex items-center gap-1"><input type="checkbox" name="breaking" value="1" defaultChecked={filter.breaking} /> Only breaking</label>
+        <label className="flex items-center gap-1"><input type="checkbox" name="breaking" value="1" defaultChecked={filter.breaking} /> Only breaking or reviewed</label>
         <button className="rounded-md border border-border bg-subtle px-3 py-1 font-medium">Filter</button>
         <span className="ml-auto text-muted">{ids.length} products</span>
       </form>
@@ -285,18 +308,28 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, imageOf, filter }:
                   <Link href={`/catalogue/${changes[0].sku}`} className="link font-mono">{changes[0].sku}</Link>
                   <span className="truncate">{nameOf(pid)}</span>
                   {breaking.has(pid) && <Badge tone="danger">breaking</Badge>}
-                  {changes.some((c) => c.excluded) && <Badge>left out of merge</Badge>}
+                  {decisionOf.get(pid) === "left_out" && <Badge>⏸ left out of merge</Badge>}
+                  {decisionOf.get(pid) === "fixed" && <Badge tone={breaking.has(pid) ? "attention" : "success"}>✎ fixed in review{breaking.has(pid) ? ", still breaking" : ""}</Badge>}
                   {[...new Set(newIssues.map((i) => i.channel))].map((ch) => <Badge key={ch} tone="danger">{CHANNEL_ICON[ch]} {ch}</Badge>)}
+                  {open && reviewed(pid) && <ReviewButtons prId={prId} productId={pid} decision={decisionOf.get(pid)!} back={back} />}
                 </div>
                 <table className="w-full font-mono text-[13px]">
                   <tbody>
-                    {changes.map((c) => (
-                      <tr key={c.id} className={`border-t border-border first:border-t-0 ${c.excluded ? "opacity-50" : ""}`}>
-                        <td className="w-56 px-3 py-1 font-sans text-muted">{c.attributeKey}{c.locale && `@${c.locale}`}{c.conflict && <span className="ml-1 text-attention">conflict</span>}</td>
-                        <td className="bg-del-bg px-3 py-1 break-all">− <ValueView field={c.attributeKey} value={c.baseValue} /></td>
-                        <td className="bg-add-bg px-3 py-1 break-all">+ <ValueView field={c.attributeKey} value={c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue} /></td>
-                      </tr>
-                    ))}
+                    {changes.map((c) => {
+                      const fixed = !c.conflict && c.resolution === "custom";
+                      const canFix = open && reviewed(pid) && !c.conflict && !c.excluded;
+                      return (
+                        <tr key={c.id} className={`border-t border-border first:border-t-0 ${c.excluded ? "opacity-50" : ""}`}>
+                          <td className="w-56 px-3 py-1 font-sans text-muted">{c.attributeKey}{c.locale && `@${c.locale}`}{c.conflict && <span className="ml-1 text-attention">conflict</span>}</td>
+                          <td className="bg-del-bg px-3 py-1 break-all">− <ValueView field={c.attributeKey} value={c.baseValue} /></td>
+                          <td className="bg-add-bg px-3 py-1 break-all">
+                            + <ValueView field={c.attributeKey} value={c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue} />
+                            {fixed && <span className="ml-2 font-sans text-xs text-muted">proposed <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s></span>}
+                          </td>
+                          {canFix && <td className="w-[22rem] px-3 py-1 font-sans"><FixForm prId={prId} row={c} suggestion={suggestions.get(c.id)} back={back} /></td>}
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
                 <details className="border-t border-border">
@@ -337,6 +370,48 @@ function FilesChanged({ prId, rows, impact, channels, nameOf, imageOf, filter }:
           <span className="text-muted">Page {page} of {pages}</span>
           {page < pages ? <Link className="link" href={q({ page: String(page + 1) })}>Next →</Link> : <span className="text-muted">Next →</span>}
         </div>
+      )}
+    </div>
+  );
+}
+
+const REVIEW_BTN = "whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-medium";
+
+/** Keep / leave out for one product of an open PR ("fix" is per field, next to each value). */
+function ReviewButtons({ prId, productId, decision, back }: { prId: number; productId: number; decision: Decision; back: string }) {
+  const button = (d: "keep" | "leave_out", label: string, title: string, active: boolean) => (
+    <form action={reviewProductAction}>
+      <input type="hidden" name="id" value={prId} /><input type="hidden" name="productId" value={productId} />
+      <input type="hidden" name="decision" value={d} /><input type="hidden" name="back" value={back} />
+      <button title={title} disabled={active} className={`${REVIEW_BTN} ${active ? "border-[#0969da] bg-[#ddf4ff] text-[#0969da]" : "border-border bg-canvas hover:bg-subtle"}`}>{label}</button>
+    </form>
+  );
+  return (
+    <div className="ml-auto flex items-center gap-1">
+      {button("keep", decision === "fixed" ? "↺ Keep as proposed" : "Keep", "Merge this product with the values as proposed", decision === "keep")}
+      {button("leave_out", "⏸ Leave out", "Hold this product back: it keeps its current values", decision === "left_out")}
+    </div>
+  );
+}
+
+/** Fix one field: type a value, or take the suggestion (already checked against the channel rule). */
+function FixForm({ prId, row, suggestion, back }: { prId: number; row: PrRow; suggestion?: FixSuggestion; back: string }) {
+  const current = row.resolution === "custom" ? row.customValue : row.proposedValue;
+  const hidden = <><input type="hidden" name="id" value={prId} /><input type="hidden" name="rowId" value={row.id} /><input type="hidden" name="back" value={back} /></>;
+  return (
+    <div className="space-y-1">
+      <form action={fixRowAction} className="flex items-center gap-1">
+        {hidden}
+        <input name="value" defaultValue={current === null || current === undefined ? "" : String(current)} aria-label={`New value for ${row.attributeKey}`}
+          className="w-full min-w-0 rounded-md border border-border px-2 py-0.5 font-mono text-xs" />
+        <button className={`${REVIEW_BTN} border-border bg-canvas hover:bg-subtle`}>✎ Fix</button>
+      </form>
+      {suggestion && (
+        <form action={fixRowAction} className="flex items-center gap-1 text-xs">
+          {hidden}<input type="hidden" name="value" value={String(suggestion.value)} />
+          <button className={`${REVIEW_BTN} border-[#4ac26b66] bg-[#dafbe1] text-success hover:bg-[#aceebb]`}>Use {String(suggestion.value)}</button>
+          <span className="text-muted">{suggestion.why}</span>
+        </form>
       )}
     </div>
   );

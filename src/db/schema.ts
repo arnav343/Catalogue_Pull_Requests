@@ -96,6 +96,8 @@ export const pullRequests = pgTable("pull_requests", {
 export interface ImpactSummary {
   newErrors: number; fixedErrors: number; listingsRejected: number; listingsRestored: number;
   facetsEmptied: number; breakingProducts: number; excludedChanges: number; manualOverwritten: number;
+  /** Values a reviewer changed before merging (per-product "Fix" on the pull request). */
+  fixedChanges?: number;
   /** Listings each channel rejected, as computed with the channel rules in force when the PR was merged. */
   rejectedByChannel?: Record<string, number[]>;
 }

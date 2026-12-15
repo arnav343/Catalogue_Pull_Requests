@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { categoryRemap, csvImport, generateManualEditPr, priceRule, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
-import { createPullRequest, createRevertPr, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, type NewPrRow } from "@/lib/pr/service";
+import { createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, reviewProduct, type NewPrRow } from "@/lib/pr/service";
 import { USER_COOKIE, userName } from "@/lib/users";
 import { acceptSuggestions, suggestResolutions } from "@/lib/merge/copilotService";
 
@@ -113,6 +113,41 @@ export async function mergePr(form: FormData) {
   }
   revalidatePath("/", "layout");
   redirect(`/pull-requests/${id}`);
+}
+
+/** Where a review action returns to: the PR page it came from (with its filters), never another site. */
+function reviewBack(form: FormData, id: number) {
+  const back = str(form, "back");
+  return back.startsWith(`/pull-requests/${id}?`) ? back : `/pull-requests/${id}?tab=files`;
+}
+
+/** Review one product: keep it as proposed (undoes a fix) or leave it out of the merge. */
+export async function reviewProductAction(form: FormData) {
+  const id = Number(form.get("id"));
+  const back = reviewBack(form, id);
+  const decision = str(form, "decision") === "leave_out" ? "leave_out" : "keep";
+  try {
+    await reviewProduct(id, Number(form.get("productId")), decision);
+  } catch (e) {
+    if (e instanceof PrError) redirect(withError(back, e.message));
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  redirect(back);
+}
+
+/** Fix one field of a PR: the reviewer's value replaces the proposed one and is re-checked by the preview. */
+export async function fixRowAction(form: FormData) {
+  const id = Number(form.get("id"));
+  const back = reviewBack(form, id);
+  try {
+    await fixPrRow(id, Number(form.get("rowId")), String(form.get("value") ?? ""));
+  } catch (e) {
+    if (e instanceof PrError) redirect(withError(back, e.message));
+    throw e;
+  }
+  revalidatePath("/", "layout");
+  redirect(back);
 }
 
 /** Opens (or reuses) a PR that undoes a merged PR. */

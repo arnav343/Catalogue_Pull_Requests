@@ -50,12 +50,20 @@ export function prContrast(i: PrContrastInput): Contrast | null {
   if (harm.length === 0) return null;
   const without = { headline: "Published straight away", lines: harm };
   if (i.status === "open") {
-    return { without, withUs: { headline: "Caught before publishing", lines: ["nothing is live until someone merges", i.full.breakingProducts && i.full.breakingProducts < i.products ? `you can leave out the ${plural(i.full.breakingProducts, "breaking product")} and merge the rest` : "", "or reject it"].filter(Boolean) } };
+    return { without, withUs: { headline: "Caught before publishing", lines: ["nothing is live until someone merges", i.full.breakingProducts ? `you can fix, leave out or keep each of the ${plural(i.full.breakingProducts, "breaking product")}` : "", "or reject it"].filter(Boolean) } };
   }
   if (i.status === "rejected") return { without, withUs: { headline: "Rejected in review", lines: ["0 errors reached any channel"] } };
   // merged: only a contrast if review changed what shipped
   const a = i.actual;
-  if (!a || a.excludedChanges === 0) return null;
+  const fixed = a?.fixedChanges ?? 0;
+  if (!a || (a.excludedChanges === 0 && fixed === 0)) return null;
   const shipped = damageLines(a);
-  return { without, withUs: { headline: "Merged without the breaking products", lines: [shipped.length ? `shipped: ${shipped.join(", ")}` : "0 new channel errors shipped", `${plural(a.excludedChanges, "change")} held back`] } };
+  return { without, withUs: {
+    headline: fixed ? "Merged after review" : "Merged without the breaking products",
+    lines: [
+      shipped.length ? `shipped: ${shipped.join(", ")}` : "0 new channel errors shipped",
+      fixed ? `${plural(fixed, "value")} fixed in review` : "",
+      a.excludedChanges ? `${plural(a.excludedChanges, "change")} held back` : "",
+    ].filter(Boolean),
+  } };
 }

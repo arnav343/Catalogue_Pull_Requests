@@ -3,7 +3,7 @@ import type { ImpactSummary } from "@/db/schema";
 import type { Impact, Proposal } from "./impact";
 import { fieldKey, type AuthorType, type Provenance } from "../values";
 
-export function summarizeImpact(impact: Impact, extra: { excludedChanges?: number; manualOverwritten?: number } = {}): ImpactSummary {
+export function summarizeImpact(impact: Impact, extra: { excludedChanges?: number; fixedChanges?: number; manualOverwritten?: number } = {}): ImpactSummary {
   const sum = (f: (c: Impact["channels"][number]) => number) => impact.channels.reduce((s, c) => s + f(c), 0);
   return {
     newErrors: sum((c) => c.newErrors.length),
@@ -14,6 +14,7 @@ export function summarizeImpact(impact: Impact, extra: { excludedChanges?: numbe
     breakingProducts: impact.breakingProductIds.length,
     excludedChanges: extra.excludedChanges ?? 0,
     manualOverwritten: extra.manualOverwritten ?? 0,
+    ...(extra.fixedChanges ? { fixedChanges: extra.fixedChanges } : {}),
     rejectedByChannel: Object.fromEntries(impact.channels.filter((c) => c.listingsRejected.length).map((c) => [c.key, c.listingsRejected])),
   };
 }

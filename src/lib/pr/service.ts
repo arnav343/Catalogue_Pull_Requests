@@ -7,6 +7,7 @@ import type { ChannelDef, ProductState } from "../channels/engine";
 import type { AttributeDef } from "../seed/catalogue";
 import { feedKey, fieldKey, normalizeValue, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
 import { computeImpact, type Impact, type Proposal } from "./impact";
+import { parseEditValue } from "./generators";
 import { revertProposals } from "./revert";
 import { countManualOverwrites, summarizeImpact } from "./summary";
 
@@ -128,7 +129,7 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     if (!data) throw new PrError(`PR #${id} not found.`);
     const { pr, rows } = data;
     if (pr.status !== "open") throw new PrError(`PR #${id} is ${pr.status}.`);
-    const unresolved = rows.filter((r) => r.conflict && !r.resolution).length;
+    const unresolved = rows.filter((r) => r.conflict && !r.resolution && !r.excluded).length;
     if (unresolved) throw new PrError(`${unresolved} conflict${unresolved === 1 ? "" : "s"} still need a decision.`);
 
     const [channels, catalogue] = await Promise.all([loadChannels(tx), loadCatalogue(tx)]);
@@ -136,7 +137,8 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     if (stale.length) throw new PrError(`Main changed since this PR was opened (${stale.length} field${stale.length === 1 ? "" : "s"}, e.g. ${stale[0].sku} ${stale[0].attributeKey}). Re-create the PR.`);
 
     let candidates = rows.filter((r) => !r.excluded && r.resolution !== "take_ours");
-    const excludedIds = new Set<number>(rows.filter((r) => r.resolution === "take_ours").map((r) => r.id));
+    // held back: "keep ours" conflict decisions and products left out in review
+    const excludedIds = new Set<number>(rows.filter((r) => r.excluded || r.resolution === "take_ours").map((r) => r.id));
     const beforeExclusion = candidates.length;
     if (opts.excludeBreaking) {
       const impact = computeImpact(channels, catalogue.products, candidates.map(rowToProposal));
@@ -148,7 +150,7 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     // every conflict resolved "keep ours" is a valid outcome: the merge records the decisions in a commit without changes
     const keptOurs = rows.some((r) => r.resolution === "take_ours");
     if (applied.length === 0 && !keptOurs) {
-      throw new PrError(opts.excludeBreaking && beforeExclusion > 0
+      throw new PrError((opts.excludeBreaking && beforeExclusion > 0) || rows.some((r) => r.excluded)
         ? "Nothing left to merge after leaving out the breaking products."
         : "Nothing to merge: every proposed value is already on main.");
     }
@@ -158,7 +160,8 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     // a custom resolution is a value a person composed (e.g. a merged text that keeps the team's edit): not an overwrite
     const customIds = new Set(candidates.filter((r) => r.resolution === "custom").map((r) => `${r.productId}|${r.attributeKey}|${r.locale}`));
     const overwriting = applied.filter((p) => !customIds.has(`${p.productId}|${p.attributeKey}|${p.locale}`));
-    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, manualOverwritten: countManualOverwrites(overwriting, catalogue.provenance, authorType) });
+    const fixedChanges = candidates.filter((r) => !r.conflict && r.resolution === "custom").length;
+    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, fixedChanges, manualOverwritten: countManualOverwrites(overwriting, catalogue.provenance, authorType) });
 
     const now = new Date();
     const written = await writeCommit(tx, {
@@ -172,6 +175,55 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     if (!done.length) throw new PrError(`PR #${id} is no longer open.`); // rolls the commit back
 
     return { commitId: written.commitId, applied: written.changes.length, excluded: excludedIds.size };
+  });
+}
+
+/** Locks an open PR for a review change (waits for a merge in progress, then refuses if it is no longer open). */
+async function lockOpenPr(tx: Executor, prId: number) {
+  await tx.execute(sql`select id from pull_requests where id = ${prId} for update`);
+  const [pr] = await tx.select({ status: s.pullRequests.status }).from(s.pullRequests).where(eq(s.pullRequests.id, prId));
+  if (!pr) throw new PrError(`PR #${prId} not found.`);
+  if (pr.status !== "open") throw new PrError(`PR #${prId} is ${pr.status}, so it can no longer be reviewed.`);
+}
+
+/**
+ * Review one product of an open PR: "leave_out" holds all its rows back from the merge; "keep" puts them back with
+ * the values as proposed (undoing a fix). Supplier conflict decisions are left as they are.
+ */
+export async function reviewProduct(prId: number, productId: number, decision: "keep" | "leave_out"): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockOpenPr(tx, prId);
+    const where = and(eq(s.prChanges.prId, prId), eq(s.prChanges.productId, productId));
+    const res = await tx.update(s.prChanges).set({ excluded: decision === "leave_out" }).where(where).returning({ id: s.prChanges.id });
+    if (!res.length) throw new PrError(`This product is not part of PR #${prId}.`);
+    if (decision === "keep") {
+      await tx.update(s.prChanges).set({ resolution: null, customValue: null })
+        .where(and(where, eq(s.prChanges.conflict, false), eq(s.prChanges.resolution, "custom")));
+    }
+  });
+}
+
+/**
+ * Fix one row of an open PR: the reviewer's value replaces the proposed one (stored as a custom resolution, so the
+ * original proposal stays visible). The impact preview re-checks it like any other value. Conflicts are decided on
+ * the Conflicts tab instead.
+ */
+export async function fixPrRow(prId: number, rowId: number, raw: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockOpenPr(tx, prId);
+    const [row] = await tx.select().from(s.prChanges).where(and(eq(s.prChanges.id, rowId), eq(s.prChanges.prId, prId)));
+    if (!row) throw new PrError(`This field is not part of PR #${prId}.`);
+    if (row.conflict) throw new PrError("This field is a supplier conflict: decide it on the Conflicts tab.");
+    const attr = (await loadAttributes(tx)).find((a) => a.key === row.attributeKey);
+    if (!attr) throw new PrError(`Unknown field ${row.attributeKey}.`);
+    const parsed = parseEditValue(attr, raw);
+    if (!parsed.ok) throw new PrError(parsed.error);
+    // the proposed value itself is no fix: go back to "keep"
+    const same = valuesEqual(parsed.value, row.proposedValue);
+    await tx.update(s.prChanges).set({ resolution: same ? null : "custom", customValue: same ? null : parsed.value, excluded: false })
+      .where(eq(s.prChanges.id, rowId));
+    // a product is reviewed as a whole: fixing one field puts the product back into the merge
+    await tx.update(s.prChanges).set({ excluded: false }).where(and(eq(s.prChanges.prId, prId), eq(s.prChanges.productId, row.productId)));
   });
 }
 

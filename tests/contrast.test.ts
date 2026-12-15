@@ -24,11 +24,11 @@ describe("prContrast", () => {
     const c = prContrast(base)!;
     expect(c.without.lines).toEqual(["107 new channel errors", "3 shop filters emptied"]);
     expect(c.withUs.headline).toBe("Caught before publishing");
-    expect(c.withUs.lines).toContain("you can leave out the 40 breaking products and merge the rest");
+    expect(c.withUs.lines).toContain("you can fix, leave out or keep each of the 40 breaking products");
   });
 
-  it("does not offer to merge the rest when every product breaks", () => {
-    expect(prContrast({ ...base, products: 40 })!.withUs.lines).toEqual(["nothing is live until someone merges", "or reject it"]);
+  it("offers per-product review even when every product breaks (each one can still be fixed)", () => {
+    expect(prContrast({ ...base, products: 40 })!.withUs.lines).toEqual(["nothing is live until someone merges", "you can fix, leave out or keep each of the 40 breaking products", "or reject it"]);
   });
 
   it("rejected PR: nothing reached a channel", () => {
@@ -40,6 +40,14 @@ describe("prContrast", () => {
     const c = prContrast({ ...base, kind: "price_rule", status: "merged", full: { ...zero, listingsRejected: 18, breakingProducts: 18 }, actual: { ...zero, excludedChanges: 18 } })!;
     expect(c.without.lines).toEqual(["18 listings rejected"]);
     expect(c.withUs.lines).toEqual(["0 new channel errors shipped", "18 changes held back"]);
+  });
+
+  it("merged after review: shows values fixed and changes held back", () => {
+    const c = prContrast({ ...base, kind: "price_rule", status: "merged", full: { ...zero, listingsRejected: 18, breakingProducts: 18 }, actual: { ...zero, excludedChanges: 10, fixedChanges: 8 } })!;
+    expect(c.withUs.headline).toBe("Merged after review");
+    expect(c.withUs.lines).toEqual(["0 new channel errors shipped", "8 values fixed in review", "10 changes held back"]);
+    const onlyFixed = prContrast({ ...base, kind: "price_rule", status: "merged", full: { ...zero, listingsRejected: 18, breakingProducts: 18 }, actual: { ...zero, fixedChanges: 18 } })!;
+    expect(onlyFixed.withUs.lines).toEqual(["0 new channel errors shipped", "18 values fixed in review"]);
   });
 
   it("supplier feed: plain import overwrites every conflicting team edit; the merge only what review chose", () => {

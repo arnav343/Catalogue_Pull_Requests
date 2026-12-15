@@ -140,6 +140,14 @@ function editSchema(attr: AttributeDef) {
   return null; // list attributes are not editable in the form
 }
 
+/** Parses one form value for an attribute ("" clears the field). Used by the single-product edit and by review fixes. */
+export function parseEditValue(attr: AttributeDef, raw: EditInput): { ok: true; value: Value } | { ok: false; error: string } {
+  const schema = editSchema(attr);
+  if (!schema) return { ok: false, error: `${attr.label} cannot be edited here.` };
+  const parsed = schema.safeParse(raw);
+  return parsed.success ? { ok: true, value: parsed.data as Value } : { ok: false, error: parsed.error.issues[0]?.message ?? `Invalid value for ${attr.label}.` };
+}
+
 /**
  * Turns a single-product edit form into proposals. Keys are feed keys ("weight_kg", "name@en").
  * Only fields whose normalised value really changes become proposals. Any invalid field rejects the whole edit.
@@ -154,11 +162,9 @@ export function generateManualEditPr(product: ProductState, attributes: Attribut
     if (!attr) { errors.push(`Unknown field "${key}".`); continue; }
     if (attr.translatable && !LOCALES.includes(locale)) { errors.push(`${attr.label} needs a language (en, fr or es).`); continue; }
     if (!attr.translatable && locale) { errors.push(`${attr.label} is not translatable.`); continue; }
-    const schema = editSchema(attr);
-    if (!schema) { errors.push(`${attr.label} cannot be edited here.`); continue; }
-    const parsed = schema.safeParse(raw);
-    if (!parsed.success) { errors.push(parsed.error.issues[0]?.message ?? `Invalid value for ${attr.label}.`); continue; }
-    const prop = proposal(product, key, parsed.data as Value);
+    const parsed = parseEditValue(attr, raw);
+    if (!parsed.ok) { errors.push(parsed.error); continue; }
+    const prop = proposal(product, key, parsed.value);
     if (prop) proposals.push(prop);
   }
   return errors.length ? { proposals: [], errors } : { proposals, errors };
