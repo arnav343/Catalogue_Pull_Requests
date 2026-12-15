@@ -41,7 +41,7 @@ export function AuthorTypeBadge({ value }: { value: keyof typeof AUTHOR_TONE }) 
 export function OptionalBadge() {
   return (
     <Link href="/sales-data" title="Uses daily sales data: see Sales data" className="ml-1 align-middle text-xs font-normal no-underline">
-      <Badge tone="accent">optional · uses daily sales data</Badge>
+      <Badge tone="accent">add-on · uses daily sales data</Badge>
     </Link>
   );
 }

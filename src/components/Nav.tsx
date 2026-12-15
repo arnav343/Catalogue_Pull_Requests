@@ -16,7 +16,7 @@ const GROUPS: Array<{ title?: string; hint?: string; items: Item[] }> = [
     { href: "/activity", label: "Activity", icon: "◷" },
     { href: "/metrics", label: "Metrics", icon: "◔" },
   ] },
-  { title: "Optional · daily sales data", hint: "These use daily sales from your shop and channels", items: [
+  { title: "Add-ons · need daily sales data", hint: "These use daily sales from your shop and channels", items: [
     { href: "/sales-data", label: "Sales data", icon: "⇄" },
     { href: "/bisect", label: "Bisect", icon: "⌖" },
     { href: "/releases", label: "Release results", icon: "📈" },
