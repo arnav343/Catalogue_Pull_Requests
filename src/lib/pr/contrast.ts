@@ -28,6 +28,8 @@ export interface PrContrastInput {
   conflicts: number;
   unresolved: number;
   tookTheirs: number;
+  /** Supplier feeds: incoming values a learned fix (Fix Replay) corrected, and that are still in the merge. */
+  learned?: number;
 }
 
 /** Returns null when there is nothing to contrast (no damage avoided, or merged exactly as proposed). */
@@ -36,15 +38,26 @@ export function prContrast(i: PrContrastInput): Contrast | null {
 
   if (i.kind === "supplier_feed") {
     // only the team edits: channel errors from new SKUs happen either way, so they are no fair contrast
-    if (i.conflicts === 0) return null;
-    const tool = "three-way merge";
-    const without = { headline: "Plain import: take every supplier value", lines: [plural(i.conflicts, "team edit overwritten", "team edits overwritten") + " without anyone noticing"] };
-    const headline = "Only real conflicts, decided by you";
+    const learned = i.learned ?? 0;
+    if (i.conflicts === 0 && learned === 0) return null;
+    const tool = i.conflicts ? "three-way merge" : "learned fixes";
+    const without = { headline: "Plain import: take every supplier value", lines: [
+      i.conflicts ? plural(i.conflicts, "team edit overwritten", "team edits overwritten") + " without anyone noticing" : "",
+      learned ? `${plural(learned, "value")} your team always fixes by hand, imported unfixed` : "",
+    ].filter(Boolean) };
+    const headline = i.conflicts ? "Only real conflicts, decided by you" : "Supplier values fixed the way your team fixes them";
+    const learnedLine = learned ? `${plural(learned, "value")} fixed by your team's learned fixes` : "";
     if (i.status === "merged") {
-      return { tool, without, withUs: { headline, lines: [plural(i.tookTheirs, "team edit overwritten", "team edits overwritten") + (i.tookTheirs ? " (chosen in review)" : ""), `${i.conflicts - i.tookTheirs} kept`] } };
+      return { tool, without, withUs: { headline, lines: [
+        ...(i.conflicts ? [plural(i.tookTheirs, "team edit overwritten", "team edits overwritten") + (i.tookTheirs ? " (chosen in review)" : ""), `${i.conflicts - i.tookTheirs} kept`] : []),
+        learnedLine,
+      ].filter(Boolean) } };
     }
     if (i.status === "rejected") return { tool, without, withUs: { headline, lines: ["import rejected: 0 team edits overwritten"] } };
-    return { tool, without, withUs: { headline, lines: [`${plural(i.conflicts, "conflict")} shown side by side`, i.unresolved ? `${i.unresolved} still need a decision` : "all decided", "nothing is overwritten unless you choose \"take theirs\""] } };
+    return { tool, without, withUs: { headline, lines: [
+      ...(i.conflicts ? [`${plural(i.conflicts, "conflict")} shown side by side`, i.unresolved ? `${i.unresolved} still need a decision` : "all decided", "nothing is overwritten unless you choose \"take theirs\""] : []),
+      learned ? `${learnedLine} (undo any of them per product)` : "",
+    ].filter(Boolean) } };
   }
 
   if (harm.length === 0) return null;

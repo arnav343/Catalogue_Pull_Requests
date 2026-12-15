@@ -9,6 +9,7 @@ const GROUPS: Array<{ title?: string; hint?: string; items: Item[] }> = [
   { items: [
     { href: "/pull-requests", label: "Pull requests", icon: "⇅" },
     { href: "/supplier-feeds", label: "Supplier feeds", icon: "⤓" },
+    { href: "/learned-fixes", label: "Learned fixes", icon: "✨" },
     { href: "/catalogue", label: "Catalogue", icon: "▦" },
     { href: "/channels", label: "Channels", icon: "⇶" },
     { href: "/agents", label: "Agents", icon: "🤖" },

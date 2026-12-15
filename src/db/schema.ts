@@ -12,7 +12,7 @@ import {
 export const attributeType = pgEnum("attribute_type", ["text", "number", "enum", "list"]);
 export const authorType = pgEnum("author_type", ["user", "supplier", "rule", "import", "agent"]);
 export const provenance = pgEnum("provenance", ["supplier", "manual", "rule", "import", "agent"]);
-export const prKind = pgEnum("pr_kind", ["bulk_import", "price_rule", "category_change", "value_rename", "supplier_feed", "manual_edit", "agent_fix"]);
+export const prKind = pgEnum("pr_kind", ["bulk_import", "price_rule", "category_change", "value_rename", "supplier_feed", "manual_edit", "agent_fix", "learned_fix"]);
 export const prStatus = pgEnum("pr_status", ["open", "merged", "rejected"]);
 export const resolution = pgEnum("resolution", ["take_ours", "take_theirs", "custom"]);
 export const channelKey = pgEnum("channel_key", ["marketplace", "b2b_shop", "ads", "pdf_catalogue", "translations"]);
@@ -89,6 +89,7 @@ export const pullRequests = pgTable("pull_requests", {
   mergedAt: timestamp("merged_at", { withTimezone: true }),
   supplierFeedId: integer("supplier_feed_id"), // for kind = supplier_feed: the new feed being merged
   revertOfPrId: integer("revert_of_pr_id"), // set when this PR reverts another one
+  learnedRuleId: integer("learned_rule_id"), // kind = learned_fix: the learned rule (Fix Replay) this PR applies
   // impact at merge time (counts), used by the metrics dashboard
   impactSummary: jsonb("impact_summary").$type<ImpactSummary | null>(),
 });
@@ -98,6 +99,8 @@ export interface ImpactSummary {
   facetsEmptied: number; breakingProducts: number; excludedChanges: number; manualOverwritten: number;
   /** Values a reviewer changed before merging (per-product "Fix" on the pull request). */
   fixedChanges?: number;
+  /** Supplier values corrected by a learned fix (Fix Replay) when the pull request was opened. */
+  learnedFixes?: number;
   /** Listings each channel rejected, as computed with the channel rules in force when the PR was merged. */
   rejectedByChannel?: Record<string, number[]>;
 }
@@ -116,7 +119,30 @@ export const prChanges = pgTable("pr_changes", {
   feedBaseValue: jsonb("feed_base_value"), // supplier merge: value in the previous feed version
   excluded: boolean("excluded").notNull().default(false), // left out of the merge (breaking product or "keep ours")
   suggestion: jsonb("suggestion").$type<import("@/lib/merge/copilot").Suggestion | null>(), // merge copilot: suggested resolution (a person accepts it)
+  // Fix Replay: the learned rule whose value this row carries (a custom resolution set when a feed PR was opened)
+  learnedRuleId: integer("learned_rule_id").references(() => learnedRules.id),
 }, (t) => [index("pr_changes_pr_idx").on(t.prId)]);
+
+/**
+ * Fix Replay: a recurring fix the team made by hand, learned from the history (src/lib/learn/fixMiner.ts). Candidates
+ * are mined on the fly; a row is stored once a person decides. Active rules propose their fix on new supplier data
+ * (feed pull requests) and can be applied to existing products through a pull request.
+ */
+export const learnedRuleStatus = pgEnum("learned_rule_status", ["suggested", "active", "dismissed"]);
+export const learnedRules = pgTable("learned_rules", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  key: text("key").notNull().unique(),                   // supplier|attribute|locale|transform (see ruleKey)
+  supplier: text("supplier").notNull(),
+  attributeKey: text("attribute_key").notNull().references(() => attributes.key),
+  locale: text("locale").notNull().default(""),
+  transform: jsonb("transform").$type<import("@/lib/learn/fixMiner").Transform>().notNull(),
+  categories: jsonb("categories").$type<string[] | null>(), // null: every product of the supplier
+  status: learnedRuleStatus("status").notNull(),
+  support: integer("support").notNull(),
+  evidence: jsonb("evidence").$type<import("@/lib/learn/fixMiner").Evidence[]>().notNull(),
+  decidedBy: text("decided_by").notNull(),
+  decidedAt: timestamp("decided_at", { withTimezone: true }).notNull(),
+});
 
 /** One run of an AI agent: what triggered it, every step (tool calls and checks), and the outcome. */
 export const agentRuns = pgTable("agent_runs", {

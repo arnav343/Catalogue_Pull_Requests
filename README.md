@@ -18,7 +18,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 144 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 156 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -42,6 +42,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Per-product review | On *Products changed*, each breaking product gets **Keep**, **Leave out** or **Fix**. Fix replaces the proposed value of one field (e.g. fix 8 of 18 price changes, leave out 10); a suggested value is offered when the broken rule has a mechanical fix (price at the minimum advertised price, within a range, text shortened to the limit) and is checked against that rule first. The impact preview re-checks every fixed value; *Your review* in the merge panel counts fixed, left out and still breaking. The merged PR shows "N values fixed in review, M changes held back" (`pr/review.ts`) | `/pull-requests/[id]?tab=files&breaking=1` |
 | Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`src/lib/fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
 | Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged. When a new feed sends exactly a value the team fixed by hand, it is reported as **"supplier caught up with your fix"** | `/supplier-feeds` |
+| Learned fixes (Fix Replay) | Learns the team's recurring hand fixes of supplier data from the history: a change by a person to a value a supplier or an import wrote, repeated on 3+ products of one supplier (add a suffix, a prefix, replace words, or map one exact value), becomes a pattern with its evidence ("learned from Anna's PR #22"). Numbers and "set everything to X" changes are product facts and never generalised; fixes from PRs that were reverted, got listings rejected or were named by bisect are never learned. Each pattern is run through every channel's rules before it is turned on (the name suffixes would push 107 marketplace titles over 60 characters). Turned on, it fixes incoming values in every new supplier feed PR (a ✨ learned fix the reviewer can undo per product) and can fix existing products in one `learned_fix` PR. It only proposes; nothing changes without a merge (`learn/fixMiner.ts`, `learn/service.ts`) | `/learned-fixes` |
 | Channel contracts | Each channel's rules are a versioned contract, exportable as **ODCS v3.2** JSON (Open Data Contract Standard). When a channel announces a rule change, record it as a proposal: every change is classified (tightens / loosens, breaking for us or not, rule IDs after datacontract-cli's model) and the page lists exactly which listings it would reject on today's catalogue, before it takes effect. Accept makes it the channel's rules; history shows what each version rejected (`contracts.ts`) | `/channels/[key]/contract` |
 | Revert | Every merged PR has *Revert*: opens a new PR restoring the values from before the merge, with its own impact preview. Fields changed again since are left alone (listed in the PR description); an already-open revert is reused | `/pull-requests/[id]` (merged) |
 | Release results | Every merged PR measured like an experiment: per channel, the products it changed against comparable untouched products in the same category, before vs after (difference-in-differences on revenue, delta-method intervals with Student's t, adjusted for 3 channels). A verdict needs 14 days of sales and a passed placebo test; it is set next to what the impact preview predicted. *Release results* lists every release, a prediction check and a release memory (typical effect per kind of change, random-effects pooled). Open PRs that would reject listings show **revenue at risk**, priced from what rejected listings cost before (`readout.ts`) | PR → *Results* tab, `/releases` |
@@ -97,6 +98,9 @@ suite when the working directory starts with a lowercase drive letter (as some e
 - Blame finds copies of a value in other text fields by pattern matching (numbers in either decimal format, longer
   strings verbatim); a reworded copy is not detected.
 - A PR is refused at merge if main changed any of its fields since it was opened (re-create it); there is no rebase.
+- Learned fixes learn text edits and exact value mappings only, with no conditions (e.g. "only packs of 10"): a person
+  reads the evidence and decides. Supplier feeds carry no category, so a new SKU is only fixed by a pattern turned on
+  for the whole supplier.
 - An unknown product URL shows the not-found page with HTTP 200 (a side effect of streaming the page).
 
 ## Product photos

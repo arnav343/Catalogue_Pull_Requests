@@ -5,6 +5,7 @@ import * as s from "@/db/schema";
 import { normalizeValue, type Value } from "../values";
 import { createPullRequest, loadCatalogue, PrError, type NewPrRow } from "../pr/service";
 import { mergeFeed, type FeedMergeResult, type FeedRow } from "./threeWay";
+import { replayOnFeedRows } from "../learn/service";
 
 export async function loadFeedRows(feedId: number): Promise<FeedRow[]> {
   const rows = await db.select().from(s.supplierFeedRows).where(eq(s.supplierFeedRows.feedId, feedId)).orderBy(asc(s.supplierFeedRows.sku));
@@ -71,7 +72,18 @@ export async function createSupplierFeedPr(feedId: number, createdBy: string): P
         return { productId: created.get(a.sku)!, attributeKey: at < 0 ? key : key.slice(0, at), locale: at < 0 ? "" : key.slice(at + 1), baseValue: null, proposedValue: v, feedBaseValue: null };
       })),
     ];
-    const title = `Supplier ${feed.supplier} feed v${feed.version}${previous ? ` (vs v${previous.version})` : ""}: ${merge.updates.length} updates, ${merge.conflicts.length} conflicts, ${merge.additions.length} new SKUs`;
+    // Fix Replay: the team's active learned fixes correct incoming values (shown as proposals the reviewer can undo)
+    const categories = new Map<number, string>();
+    const updated = [...new Set(merge.updates.map((u) => u.productId!))];
+    if (updated.length) {
+      const cats = await tx.select({ id: s.fieldState.productId, value: s.fieldState.value }).from(s.fieldState)
+        .where(and(inArray(s.fieldState.productId, updated), eq(s.fieldState.attributeKey, "category_path"), eq(s.fieldState.locale, "")));
+      for (const c of cats) categories.set(c.id, String(c.value ?? ""));
+    }
+    for (const a of merge.additions) categories.set(created.get(a.sku)!, String(a.data.category_path ?? ""));
+    const learned = await replayOnFeedRows(feed.supplier, rows, (id) => categories.get(id) ?? "", tx);
+    const title = `Supplier ${feed.supplier} feed v${feed.version}${previous ? ` (vs v${previous.version})` : ""}: ${merge.updates.length} updates, ${merge.conflicts.length} conflicts, ${merge.additions.length} new SKUs`
+      + (learned ? `, ${learned} learned fix${learned === 1 ? "" : "es"}` : "");
     return createPullRequest({ title, kind: "supplier_feed", createdBy, rows, supplierFeedId: feed.id }, tx);
   });
 }

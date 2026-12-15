@@ -123,6 +123,23 @@ Do this **after** the Fix-it bonus.
 
 Message: *"Two timelines: what we changed and what the channel changed. Bisect checks both."*
 
+## Bonus 3 — Learned fixes: the team's hand fixes, replayed (40 s)
+
+Do steps 1–3 **before Incident 1** (once the supplier A v2 feed has a PR, it cannot be opened again). Opening the
+pull request in step 5 shifts the PR numbers in this script by one.
+
+1. **Learned fixes**: from 127 hand fixes in the history, 9 patterns. *Size: add "(Standard)" at the end* was learned
+   from Anna's PR #22 (10 products in 4 categories) and still applies to 135 products there, 235 across supplier A;
+   channel check ✓.
+2. The three *add to the name* patterns are flagged before anyone turns them on: **✕ 107 listings would be
+   rejected** (marketplace titles over 60 characters). *Not learned, and why*: VAT, warranty and lead times are
+   product facts; "set every notepad to Blue Angel" is a fact, not a mapping; PR #28 is **blocked** (its category
+   remap got 40 listings rejected), so the tool never learns the change that caused the revenue drop.
+3. **Turn on for all supplier A products** on the size pattern.
+4. In Incident 1, the feed PR title ends with **5 learned fixes**: the 5 new gel pens arrive with size *M (Standard)*,
+   "supplier sent M · learned from Anna's PR #22"; **↺ Use supplier values** undoes it per product.
+5. Back on **Learned fixes**: **Apply to 235 existing products → pull request**: one PR, 0 channel errors, merge.
+
 ## 4:40 — Metrics (20 s)
 
 **Metrics**: channel errors and listing rejections introduced by releases, manual fixes overwritten by imports

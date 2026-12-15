@@ -8,6 +8,7 @@ import type { AttributeDef } from "../seed/catalogue";
 import { feedKey, fieldKey, normalizeValue, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
 import { computeImpact, type Impact, type Proposal } from "./impact";
 import { parseEditValue } from "./generators";
+import { rowDecision } from "./review";
 import { revertProposals } from "./revert";
 import { countManualOverwrites, summarizeImpact } from "./summary";
 
@@ -62,25 +63,32 @@ export function prAuthorType(kind: PrKind): AuthorType {
     case "bulk_import": return "import";
     case "manual_edit": return "user"; // → provenance "manual": the supplier merge protects it
     case "agent_fix": return "agent";  // written by an AI agent, approved by the person who merged it
+    case "learned_fix": return "rule"; // a learned fix the team turned on (Fix Replay), approved by the person who merged it
     default: return "user";
   }
 }
 
-export interface NewPrRow extends Proposal { conflict?: boolean; feedBaseValue?: Value }
+export interface NewPrRow extends Proposal {
+  conflict?: boolean; feedBaseValue?: Value;
+  /** Fix Replay: a learned rule's value, stored as a custom resolution so the supplier's value stays visible. */
+  resolution?: "custom"; customValue?: Value; learnedRuleId?: number;
+}
 
 export async function createPullRequest(input: {
-  title: string; description?: string; kind: PrKind; createdBy: string; rows: NewPrRow[]; supplierFeedId?: number; revertOfPrId?: number;
+  title: string; description?: string; kind: PrKind; createdBy: string; rows: NewPrRow[]; supplierFeedId?: number; revertOfPrId?: number; learnedRuleId?: number;
 }, ex?: Executor): Promise<number> {
   if (input.rows.length === 0) throw new PrError("Nothing to change: every proposed value equals the current value.");
   const run = async (tx: Executor) => {
     const [pr] = await tx.insert(s.pullRequests).values({
       title: input.title, description: input.description || null, kind: input.kind, status: "open", baseCommitId: await headCommitId(tx),
       createdBy: input.createdBy, createdAt: new Date(), supplierFeedId: input.supplierFeedId ?? null, revertOfPrId: input.revertOfPrId ?? null,
+      learnedRuleId: input.learnedRuleId ?? null,
     }).returning({ id: s.pullRequests.id });
     for (let i = 0; i < input.rows.length; i += 2000) {
       await tx.insert(s.prChanges).values(input.rows.slice(i, i + 2000).map((r) => ({
         prId: pr.id, productId: r.productId, attributeKey: r.attributeKey, locale: r.locale,
         baseValue: r.baseValue, proposedValue: r.proposedValue, conflict: !!r.conflict, feedBaseValue: r.feedBaseValue ?? null,
+        resolution: r.resolution ?? null, customValue: r.resolution ? (r.customValue ?? null) : null, learnedRuleId: r.learnedRuleId ?? null,
       })));
     }
     return pr.id;
@@ -160,8 +168,9 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     // a custom resolution is a value a person composed (e.g. a merged text that keeps the team's edit): not an overwrite
     const customIds = new Set(candidates.filter((r) => r.resolution === "custom").map((r) => `${r.productId}|${r.attributeKey}|${r.locale}`));
     const overwriting = applied.filter((p) => !customIds.has(`${p.productId}|${p.attributeKey}|${p.locale}`));
-    const fixedChanges = candidates.filter((r) => !r.conflict && r.resolution === "custom").length;
-    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, fixedChanges, manualOverwritten: countManualOverwrites(overwriting, catalogue.provenance, authorType) });
+    const learnedFixes = candidates.filter((r) => rowDecision(r) === "learned").length;
+    const fixedChanges = candidates.filter((r) => rowDecision(r) === "fixed").length;
+    const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, fixedChanges, learnedFixes, manualOverwritten: countManualOverwrites(overwriting, catalogue.provenance, authorType) });
 
     const now = new Date();
     const written = await writeCommit(tx, {
@@ -197,7 +206,8 @@ export async function reviewProduct(prId: number, productId: number, decision: "
     const res = await tx.update(s.prChanges).set({ excluded: decision === "leave_out" }).where(where).returning({ id: s.prChanges.id });
     if (!res.length) throw new PrError(`This product is not part of PR #${prId}.`);
     if (decision === "keep") {
-      await tx.update(s.prChanges).set({ resolution: null, customValue: null })
+      // also undoes learned fixes (Fix Replay): the supplier's value as sent
+      await tx.update(s.prChanges).set({ resolution: null, customValue: null, learnedRuleId: null })
         .where(and(where, eq(s.prChanges.conflict, false), eq(s.prChanges.resolution, "custom")));
     }
   });
@@ -220,7 +230,8 @@ export async function fixPrRow(prId: number, rowId: number, raw: string): Promis
     if (!parsed.ok) throw new PrError(parsed.error);
     // the proposed value itself is no fix: go back to "keep"
     const same = valuesEqual(parsed.value, row.proposedValue);
-    await tx.update(s.prChanges).set({ resolution: same ? null : "custom", customValue: same ? null : parsed.value, excluded: false })
+    // a learned value the reviewer replaces is the reviewer's own fix from now on
+    await tx.update(s.prChanges).set({ resolution: same ? null : "custom", customValue: same ? null : parsed.value, excluded: false, learnedRuleId: null })
       .where(eq(s.prChanges.id, rowId));
     // a product is reviewed as a whole: fixing one field puts the product back into the merge
     await tx.update(s.prChanges).set({ excluded: false }).where(and(eq(s.prChanges.prId, prId), eq(s.prChanges.productId, row.productId)));

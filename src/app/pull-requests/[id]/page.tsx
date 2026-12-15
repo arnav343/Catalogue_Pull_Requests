@@ -17,6 +17,7 @@ import { ConflictsTab } from "./conflicts";
 import { agentRunForPr } from "@/lib/agents/fixitService";
 import { prReadout, revenueAtRiskForPr } from "@/lib/readoutService";
 import { ResultsTab, RevenueAtRisk, verdictLabel } from "./results";
+import { rulesById, type LearnedRuleInfo } from "@/lib/learn/service";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -31,6 +32,8 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const [data, preview, reverts, agentRun, results] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id), agentRunForPr(id), prReadout(id)]);
   if (!data || !preview) notFound();
   const { pr, rows } = data;
+  // Fix Replay: the learned rules behind learned values (feed PRs) or behind the whole PR (learned_fix)
+  const learnedRules = await rulesById([pr.learnedRuleId, ...rows.map((r) => r.learnedRuleId)].filter((x): x is number => x !== null));
   const { impact, channels, catalogue } = preview;
   // open pull requests: what the predicted rejections would cost, priced from past releases
   const atRisk = pr.status === "open" ? await revenueAtRiskForPr(impact) : null;
@@ -53,7 +56,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
     .filter((p) => !valuesEqual(p.baseValue, p.proposedValue));
   const contrast = prContrast({
     status: pr.status, kind: pr.kind, products, full: summarizeImpact(computeImpact(channels, catalogue.products, asProposed)), actual: pr.impactSummary,
-    conflicts: conflicts.length, unresolved, tookTheirs: manualFixesOverwritten,
+    conflicts: conflicts.length, unresolved, tookTheirs: manualFixesOverwritten, learned: review.learnedRows,
   });
 
   // stress test: edge-case variants of the changed products, with and without this PR (pure, a few ms)
@@ -80,6 +83,8 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         {agentRun && <Badge tone="accent">🤖 opened by an agent · <Link href={`/agents/${agentRun.id}`} className="ml-1 underline">run #{agentRun.id}</Link></Badge>}
         {pr.revertOfPrId && <Badge tone="attention">reverts <Link href={`/pull-requests/${pr.revertOfPrId}`} className="ml-1 underline">#{pr.revertOfPrId}</Link></Badge>}
         {pr.kind === "supplier_feed" && <Badge tone={manualFixesOverwritten ? "danger" : "success"}>manual fixes overwritten = {manualFixesOverwritten}</Badge>}
+        {review.learnedRows > 0 && <Badge tone="accent">✨ {review.learnedRows} learned fix{review.learnedRows === 1 ? "" : "es"} · <Link href={`/pull-requests/${pr.id}?tab=files&breaking=1`} className="ml-1 underline">review</Link></Badge>}
+        {pr.learnedRuleId && <Badge tone="accent">✨ applies a learned fix · <Link href={`/learned-fixes#rule-${pr.learnedRuleId}`} className="ml-1 underline">{learnedRules.get(pr.learnedRuleId)?.description ?? "rule"}</Link></Badge>}
       </div>
       {pr.description && <p className="mt-3 whitespace-pre-wrap rounded-md border border-border bg-subtle px-4 py-2">{pr.description}</p>}
       {notice && <div className="mt-3 rounded-md border border-[#54aeff66] bg-[#ddf4ff] px-4 py-2">{notice}</div>}
@@ -113,7 +118,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         {tab === "stress" && <StressTest report={stress} />}
         {tab === "results" && <ResultsTab prId={pr.id} data={results} impact={impact} names={channelNames} selected={one(sp.rch)} />}
         {tab === "impact" && <ImpactDetails impact={impact} channels={channels} prId={pr.id} />}
-        {tab === "files" && <FilesChanged prId={pr.id} open={pr.status === "open"} rows={rows} impact={impact} channels={channels} nameOf={nameOf} imageOf={imageOf} suggestions={suggestions}
+        {tab === "files" && <FilesChanged prId={pr.id} open={pr.status === "open"} rows={rows} impact={impact} channels={channels} nameOf={nameOf} imageOf={imageOf} suggestions={suggestions} learnedRules={learnedRules}
           filter={{ attr: one(sp.attr), channel: one(sp.channel), breaking: one(sp.breaking) === "1", page: Number(one(sp.page)) || 1 }} />}
       </div>
     </div>
@@ -179,11 +184,12 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved,
     <Box title="Review">
       <div className="flex flex-col gap-2 p-4">
         {blocked && <p className="text-attention">Resolve {unresolved} conflict{unresolved === 1 ? "" : "s"} before merging.</p>}
-        {(review.fixedProducts > 0 || review.leftOutProducts > 0 || breaking > 0) && (
+        {(review.fixedProducts > 0 || review.leftOutProducts > 0 || review.learnedProducts > 0 || breaking > 0) && (
           <div className="rounded-md border border-border bg-subtle px-3 py-2 text-xs">
             <div className="font-semibold">Your review</div>
             <div className="mt-1 flex flex-wrap gap-1">
               {review.fixedProducts > 0 && <Badge tone="success">✎ {review.fixedProducts} fixed</Badge>}
+              {review.learnedProducts > 0 && <Badge tone="accent">✨ {review.learnedProducts} with learned fixes</Badge>}
               {review.leftOutProducts > 0 && <Badge>⏸ {review.leftOutProducts} left out</Badge>}
               <Badge tone={breaking ? "danger" : "success"}>{breaking ? `${breaking} still breaking` : "0 breaking"}</Badge>
             </div>
@@ -248,9 +254,9 @@ function ImpactDetails({ impact, channels, prId }: { impact: Impact; channels: C
   );
 }
 
-function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, suggestions, filter }: {
+function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, suggestions, learnedRules, filter }: {
   prId: number; open: boolean; rows: PrRow[]; impact: Impact; channels: ChannelDef[]; nameOf: (id: number) => string; imageOf: (id: number) => unknown;
-  suggestions: Map<number, FixSuggestion>; filter: { attr: string; channel: string; breaking: boolean; page: number };
+  suggestions: Map<number, FixSuggestion>; learnedRules: Map<number, LearnedRuleInfo>; filter: { attr: string; channel: string; breaking: boolean; page: number };
 }) {
   const breaking = new Set(impact.breakingProductIds);
   const decisionOf = new Map<number, Decision>();
@@ -310,6 +316,7 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
                   {breaking.has(pid) && <Badge tone="danger">breaking</Badge>}
                   {decisionOf.get(pid) === "left_out" && <Badge>⏸ left out of merge</Badge>}
                   {decisionOf.get(pid) === "fixed" && <Badge tone={breaking.has(pid) ? "attention" : "success"}>✎ fixed in review{breaking.has(pid) ? ", still breaking" : ""}</Badge>}
+                  {decisionOf.get(pid) === "learned" && <Badge tone="accent">✨ learned fix</Badge>}
                   {[...new Set(newIssues.map((i) => i.channel))].map((ch) => <Badge key={ch} tone="danger">{CHANNEL_ICON[ch]} {ch}</Badge>)}
                   {open && reviewed(pid) && <ReviewButtons prId={prId} productId={pid} decision={decisionOf.get(pid)!} back={back} />}
                 </div>
@@ -317,6 +324,7 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
                   <tbody>
                     {changes.map((c) => {
                       const fixed = !c.conflict && c.resolution === "custom";
+                      const learned = fixed && c.learnedRuleId ? learnedRules.get(c.learnedRuleId) : undefined;
                       const canFix = open && reviewed(pid) && !c.conflict && !c.excluded;
                       return (
                         <tr key={c.id} className={`border-t border-border first:border-t-0 ${c.excluded ? "opacity-50" : ""}`}>
@@ -324,7 +332,13 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
                           <td className="bg-del-bg px-3 py-1 break-all">− <ValueView field={c.attributeKey} value={c.baseValue} /></td>
                           <td className="bg-add-bg px-3 py-1 break-all">
                             + <ValueView field={c.attributeKey} value={c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue} />
-                            {fixed && <span className="ml-2 font-sans text-xs text-muted">proposed <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s></span>}
+                            {fixed && !learned && <span className="ml-2 font-sans text-xs text-muted">proposed <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s></span>}
+                            {learned && (
+                              <span className="ml-2 font-sans text-xs text-muted">
+                                supplier sent <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s> · <Link className="text-accent hover:underline" href={`/learned-fixes#rule-${learned.id}`}>✨ {learned.description}</Link>
+                                {learned.evidence[0] && <>, learned from {learned.evidence[0].author}&apos;s PR #{learned.evidence[0].prId ?? learned.evidence[0].commitId}</>}
+                              </span>
+                            )}
                           </td>
                           {canFix && <td className="w-[22rem] px-3 py-1 font-sans"><FixForm prId={prId} row={c} suggestion={suggestions.get(c.id)} back={back} /></td>}
                         </tr>
@@ -388,7 +402,8 @@ function ReviewButtons({ prId, productId, decision, back }: { prId: number; prod
   );
   return (
     <div className="ml-auto flex items-center gap-1">
-      {button("keep", decision === "fixed" ? "↺ Keep as proposed" : "Keep", "Merge this product with the values as proposed", decision === "keep")}
+      {button("keep", decision === "fixed" ? "↺ Keep as proposed" : decision === "learned" ? "↺ Use supplier values" : "Keep",
+        decision === "learned" ? "Undo the learned fix: merge the values exactly as the supplier sent them" : "Merge this product with the values as proposed", decision === "keep")}
       {button("leave_out", "⏸ Leave out", "Hold this product back: it keeps its current values", decision === "left_out")}
     </div>
   );

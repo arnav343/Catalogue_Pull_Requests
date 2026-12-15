@@ -4,28 +4,32 @@ import { checkRecord, render, type ChannelDef, type Issue, type ProductState } f
 import { feedKey, normalizeValue, valuesEqual, type Value } from "../values";
 import type { Impact } from "./impact";
 
-export type Decision = "keep" | "left_out" | "fixed";
+/** "learned": a learned fix (Fix Replay) changed the supplier's value when the PR was opened. */
+export type Decision = "keep" | "left_out" | "fixed" | "learned";
 
 interface ReviewRow {
   id: number; productId: number; attributeKey: string; locale: string;
   conflict: boolean; excluded: boolean; resolution: string | null;
   baseValue: unknown; proposedValue: unknown; customValue: unknown;
+  learnedRuleId?: number | null;
 }
 
+type DecisionRow = Pick<ReviewRow, "excluded" | "conflict" | "resolution"> & { learnedRuleId?: number | null };
+
 /** A row's review decision. Conflict resolutions belong to the supplier merge, so they never count as a fix. */
-export function rowDecision(r: Pick<ReviewRow, "excluded" | "conflict" | "resolution">): Decision {
+export function rowDecision(r: DecisionRow): Decision {
   if (r.excluded) return "left_out";
-  if (!r.conflict && r.resolution === "custom") return "fixed";
+  if (!r.conflict && r.resolution === "custom") return r.learnedRuleId ? "learned" : "fixed";
   return "keep";
 }
 
-/** A product's decision: left out if any row is, otherwise fixed if any row is. */
-export function productDecision(rows: Pick<ReviewRow, "excluded" | "conflict" | "resolution">[]): Decision {
+/** A product's decision: left out if any row is, otherwise fixed (by the reviewer) or learned if any row is. */
+export function productDecision(rows: DecisionRow[]): Decision {
   const d = rows.map(rowDecision);
-  return d.includes("left_out") ? "left_out" : d.includes("fixed") ? "fixed" : "keep";
+  return d.includes("left_out") ? "left_out" : d.includes("fixed") ? "fixed" : d.includes("learned") ? "learned" : "keep";
 }
 
-export interface ReviewCounts { fixedProducts: number; leftOutProducts: number; fixedRows: number; leftOutRows: number }
+export interface ReviewCounts { fixedProducts: number; leftOutProducts: number; fixedRows: number; leftOutRows: number; learnedProducts: number; learnedRows: number }
 
 export function reviewCounts(rows: ReviewRow[]): ReviewCounts {
   const byProduct = new Map<number, ReviewRow[]>();
@@ -36,6 +40,8 @@ export function reviewCounts(rows: ReviewRow[]): ReviewCounts {
     leftOutProducts: decisions.filter((d) => d === "left_out").length,
     fixedRows: rows.filter((r) => rowDecision(r) === "fixed").length,
     leftOutRows: rows.filter((r) => r.excluded).length,
+    learnedProducts: decisions.filter((d) => d === "learned").length,
+    learnedRows: rows.filter((r) => rowDecision(r) === "learned").length,
   };
 }
 

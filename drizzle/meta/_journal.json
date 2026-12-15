@@ -50,6 +50,13 @@
       "when": 1796889596493,
       "tag": "0006_contract_base_and_bisect_contract",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797317720454,
+      "tag": "0007_fix_replay",
+      "breakpoints": true
     }
   ]
 }

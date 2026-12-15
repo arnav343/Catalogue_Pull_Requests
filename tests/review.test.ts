@@ -57,7 +57,7 @@ describe("suggested fixes", () => {
     expect(adsErrors(after)).toBe(0);
     expect(after.breakingProductIds).toEqual([]);
     expect(after.affectedProductIds).toHaveLength(proposals.length - 10);
-    expect(reviewCounts(reviewed)).toEqual({ fixedProducts: 8, leftOutProducts: 10, fixedRows: 8, leftOutRows: 10 });
+    expect(reviewCounts(reviewed)).toEqual({ fixedProducts: 8, leftOutProducts: 10, fixedRows: 8, leftOutRows: 10, learnedProducts: 0, learnedRows: 0 });
   });
 
   it("a fix that is still too low keeps the product breaking (the preview re-checks every value)", () => {
