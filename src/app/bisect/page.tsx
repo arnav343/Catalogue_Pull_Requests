@@ -12,7 +12,7 @@ import { loadChannels } from "@/lib/pr/service";
 import { listCategories } from "@/lib/queries/catalogue";
 import { formatValue } from "@/lib/values";
 import { LineChart } from "@/components/LineChart";
-import { Badge, Box, Contrast, EmptyState, PageHeader } from "@/components/ui";
+import { Badge, Box, Contrast, EmptyState, OptionalBadge, PageHeader } from "@/components/ui";
 import { revertAction, runBisectAction } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -43,8 +43,10 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
 
   return (
     <div>
-      <PageHeader title="Bisect" subtitle="Find the published change behind a sales or ranking drop, like git bisect over catalogue releases." />
+      <PageHeader title={<span>Bisect <OptionalBadge /></span>} subtitle="Find the published change behind a sales or ranking drop, like git bisect over catalogue releases." />
       {error && <div className="mb-4 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {!latest && <div className="mb-4 rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
+
       <form action={runBisectAction} className="mb-6 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">Metric
           <select name="metric" defaultValue={params.metric} className={input}>{Object.entries(METRIC_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
@@ -66,7 +68,7 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
                 Last {n} days
               </button>
             ))}
-            <span>counted back from the last day with sales data ({latest})</span>
+            <span>counted back from the last complete day of sales data ({latest})</span>
           </div>
         )}
       </form>

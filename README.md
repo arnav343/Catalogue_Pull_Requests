@@ -18,7 +18,7 @@ Requirements: Node 20+ (tested on 24), Docker Desktop running.
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 136 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 144 tests: core logic + a database replay test (skipped if Postgres is not running)
 ```
 
 No `.env` is needed. Optional settings (see `.env.example`):
@@ -28,6 +28,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | `DATABASE_URL` | `postgres://cpr:cpr@localhost:5433/cpr` | Postgres connection |
 | `LLM_API_KEY` | unset → **mock** | Anthropic API key. Without it, explanations come from templates and everything runs offline |
 | `LLM_MODEL` | `claude-opus-5-5` | Model for explanations |
+| `SALES_API_TOKEN` | unset → API open | Token for the daily sales data API (`Authorization: Bearer …`); set it outside a local demo |
 
 `npm run db:seed` resets the database to the seeded state at any time (e.g. before a demo).
 
@@ -50,6 +51,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Product images | Every product has a main photo (`image_url`, a normal versioned field): thumbnails in the catalogue, PR diffs and supplier conflicts show old vs new picture, the edit form previews a new URL | catalogue, product page, PRs |
 | Merge copilot (AI) | On a supplier-feed PR's conflicts tab, **🤖 Suggest resolutions** proposes a resolution per conflict: keep ours when the supplier only changed formatting, a merged text that keeps the team's wording and adds the supplier's new facts (checked: no invented numbers, the team's numbers kept, channel limits, impact preview), and decisions learned from earlier feeds (memory). Never suggests overwriting a manual fix; nothing is applied until a person accepts | supplier-feed PR → *Conflicts* |
 | Fix-it agent (AI) | On `/channels`, **🤖 Fix with agent** next to a failing rule. The agent diagnoses it: text it can rewrite (it proposes, our checks verify length, kept facts and the impact preview, and only then can it open a PR), failures caused by an earlier PR (blame → recommends a revert), or data only the supplier has (drafts a request, never invents values). It never changes the team's manual fixes and cannot merge. Every step is logged | `/channels`, `/agents` |
+| Daily sales data (optional) | Everything that prevents damage works on product data and channel rules alone; daily sales add revenue at risk, release results and bisect (grouped as *Optional · daily sales data* in the menu). The page shows what is connected per channel, what sales data unlocks, and the fallbacks when a client will not share revenue. Send rows with **`POST /api/sales`** (JSON `{"rows":[{date, sku, channel, units, revenue, rank?}]}` or CSV), or upload a CSV; a batch is all-or-nothing and re-sending a day replaces it. `GET /api/sales` returns the status (`sales/ingest.ts`, `sales/service.ts`) | `/sales-data` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
 

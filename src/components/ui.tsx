@@ -37,6 +37,15 @@ export function AuthorTypeBadge({ value }: { value: keyof typeof AUTHOR_TONE }) 
   return <Badge tone={AUTHOR_TONE[value]}>{value}</Badge>;
 }
 
+/** Marks a page that uses the optional daily sales data; links to where it is connected. */
+export function OptionalBadge() {
+  return (
+    <Link href="/sales-data" title="Uses daily sales data: see Sales data" className="ml-1 align-middle text-xs font-normal no-underline">
+      <Badge tone="accent">optional · uses daily sales data</Badge>
+    </Link>
+  );
+}
+
 export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
   return (
     <div className="rounded-md border border-dashed border-border p-10 text-center">

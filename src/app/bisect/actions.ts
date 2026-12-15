@@ -12,7 +12,7 @@ const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 export async function runBisectAction(form: FormData) {
   const metric = (["revenue", "units", "rank"].includes(str(form, "metric")) ? str(form, "metric") : "revenue") as Metric;
   const params: BisectParams = { metric, channel: str(form, "channel") || "marketplace", category: str(form, "category"), brand: str(form, "brand"), from: str(form, "from"), to: str(form, "to") };
-  // quick range ("last 30 days"): counted back from the last day with sales data, not from today
+  // quick range ("last 30 days"): counted back from the last complete day of sales data, not from today
   const range = Number(str(form, "range"));
   if ((QUICK_RANGES as readonly number[]).includes(range)) {
     const latest = await latestSalesDate();

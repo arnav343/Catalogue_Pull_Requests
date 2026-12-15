@@ -10,9 +10,15 @@ export interface BisectParams { metric: Metric; channel: string; category: strin
 
 export const DEFAULT_PARAMS: BisectParams = { metric: "revenue", channel: "marketplace", category: "Office > Paper", brand: "", from: "2026-10-12", to: "2026-12-01" };
 
-/** The last day with sales data (YYYY-MM-DD): quick ranges count back from it. */
+/**
+ * The last complete day of sales data (YYYY-MM-DD): quick ranges count back from it. A day counts as complete when it
+ * has at least half as many rows as the fullest day, so a day that is still arriving (or a single test row sent to
+ * the API) does not move the window onto an almost empty day.
+ */
 export async function latestSalesDate(): Promise<string | null> {
-  const [r] = await db.execute<{ d: string | null }>(sql`select to_char(max(date), 'YYYY-MM-DD') as d from sales_daily`);
+  const [r] = await db.execute<{ d: string | null }>(sql`
+    with per_day as (select date, count(*) as n from sales_daily group by date)
+    select to_char(max(date), 'YYYY-MM-DD') as d from per_day where n * 2 >= (select max(n) from per_day)`);
   return r?.d ?? null;
 }
 

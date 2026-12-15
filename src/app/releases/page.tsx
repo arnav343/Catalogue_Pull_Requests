@@ -2,7 +2,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { allReadouts } from "@/lib/readoutService";
 import { loadChannels } from "@/lib/pr/service";
-import { Badge, Box, PageHeader } from "@/components/ui";
+import { Badge, Box, OptionalBadge, PageHeader } from "@/components/ui";
+import { latestSalesDate } from "@/lib/bisectService";
 import { IntervalBar } from "@/components/IndexChart";
 import { KindBadge } from "../pull-requests/badges";
 import { VERDICT, eur, fmtIso, overallVerdict, pct } from "../pull-requests/[id]/results";
@@ -19,11 +20,14 @@ export default async function ReleasesPage() {
   const count = (v: string) => overall.filter((x) => x === v).length;
   const kinds = [...new Set(memory.map((m) => m.kind))];
   const newestFirst = [...readouts].reverse();
+  const hasSales = (await latestSalesDate()) !== null;
 
   return (
     <div>
-      <PageHeader title="Release results"
+      <PageHeader title={<span>Release results <OptionalBadge /></span>}
         subtitle="Every merged pull request measured like an experiment: on each channel, the products it changed against comparable untouched products, before and after the release." />
+      {!hasSales && <div className="mb-4 rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
+
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <Stat label="Releases measured" value={measured.length} sub={`of ${readouts.length} · sales to ${fmtIso(dataTo)}`} />
