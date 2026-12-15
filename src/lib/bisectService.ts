@@ -10,6 +10,12 @@ export interface BisectParams { metric: Metric; channel: string; category: strin
 
 export const DEFAULT_PARAMS: BisectParams = { metric: "revenue", channel: "marketplace", category: "Office > Paper", brand: "", from: "2026-10-12", to: "2026-12-01" };
 
+/** The last day with sales data (YYYY-MM-DD): quick ranges count back from it. */
+export async function latestSalesDate(): Promise<string | null> {
+  const [r] = await db.execute<{ d: string | null }>(sql`select to_char(max(date), 'YYYY-MM-DD') as d from sales_daily`);
+  return r?.d ?? null;
+}
+
 export async function bisect(params: BisectParams): Promise<{ result: BisectResult; products: number; ms: number }> {
   const t0 = performance.now();
   // an unknown key would make Postgres reject the enum cast: check it first

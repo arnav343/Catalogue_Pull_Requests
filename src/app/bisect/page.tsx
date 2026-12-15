@@ -2,8 +2,8 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import type { BisectRelease } from "@/lib/bisect";
-import { bisect, DEFAULT_PARAMS, loadRun, type BisectParams } from "@/lib/bisectService";
+import { lastDays, QUICK_RANGES, type BisectRelease } from "@/lib/bisect";
+import { bisect, DEFAULT_PARAMS, latestSalesDate, loadRun, type BisectParams } from "@/lib/bisectService";
 import type { RuleChange } from "@/lib/contracts";
 import { runFixit } from "@/app/agents/actions";
 import { AgentButton } from "@/app/agents/AgentButton";
@@ -33,10 +33,12 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
   const prefill: BisectParams = { ...DEFAULT_PARAMS, ...Object.fromEntries((["channel", "category", "brand", "from", "to"] as const).flatMap((k) => (q(k) !== undefined ? [[k, q(k)]] : []))) };
   const prefilled = JSON.stringify(prefill) !== JSON.stringify(DEFAULT_PARAMS);
   const params: BisectParams = (runId && (await loadRun(runId))) || prefill;
-  const [categories, channels, brands] = await Promise.all([
+  const [categories, channels, brands, latest] = await Promise.all([
     listCategories(), loadChannels(),
     db.execute<{ brand: string }>(sql`select distinct value #>> '{}' as brand from field_state where attribute_key = 'brand' order by 1`),
+    latestSalesDate(),
   ]);
+  const activeRange = latest ? QUICK_RANGES.find((n) => { const w = lastDays(latest, n); return w.from === params.from && w.to === params.to; }) : undefined;
   const prefixes = [...new Set(categories.flatMap((c) => { const parts = c.split(" > "); return parts.map((_, i) => parts.slice(0, i + 1).join(" > ")); }))].sort();
 
   return (
@@ -55,6 +57,18 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
         <label className="flex flex-col gap-1 text-xs text-muted">From<input type="date" name="from" defaultValue={params.from} className={input} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted">To<input type="date" name="to" defaultValue={params.to} className={input} /></label>
         <button className="rounded-md bg-[#1f883d] px-4 py-1.5 font-medium text-white hover:bg-[#1a7f37]">Run bisect</button>
+        {latest && (
+          <div className="flex w-full flex-wrap items-center gap-1 text-xs text-muted">
+            <span>Quick range:</span>
+            {QUICK_RANGES.map((n) => (
+              <button key={n} name="range" value={n} title={`Run bisect from ${lastDays(latest, n).from} to ${latest}`}
+                className={`rounded-full border px-2.5 py-0.5 font-medium ${activeRange === n ? "border-[#0969da] bg-[#ddf4ff] text-[#0969da]" : "border-border bg-canvas text-fg hover:bg-subtle"}`}>
+                Last {n} days
+              </button>
+            ))}
+            <span>counted back from the last day with sales data ({latest})</span>
+          </div>
+        )}
       </form>
       {runId ? <BisectResultView params={params} runId={runId} /> : <EmptyState title="Pick a metric and a window, then run bisect">{!prefilled ? "The defaults look at marketplace revenue for “Office > Paper” over the last 50 days." : "The form is filled in from the link you followed: press Run bisect."}</EmptyState>}
     </div>

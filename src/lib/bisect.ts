@@ -41,6 +41,15 @@ export interface Candidate {
 
 export interface BisectStep { lo: number; hi: number; mid: number; prId: number; verdict: "good" | "bad"; explained: number }
 
+/** Quick ranges on the bisect form, in days. */
+export const QUICK_RANGES = [15, 30, 60, 90] as const;
+
+/** The window "last n days" ending on `to` (YYYY-MM-DD), both ends included. */
+export function lastDays(to: string, n: number): { from: string; to: string } {
+  const from = new Date(Date.parse(to + "T00:00:00Z") - (n - 1) * 86_400_000).toISOString().slice(0, 10);
+  return { from, to };
+}
+
 export interface BisectResult {
   series: Array<{ date: string; value: number }>;
   changePoint: ChangePoint | null;

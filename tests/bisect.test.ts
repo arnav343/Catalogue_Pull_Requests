@@ -1,6 +1,6 @@
 // Bisect on the seeded sales: incident 4 (the day-62 category remap) must come out on top.
 import { describe, expect, it } from "vitest";
-import { detectChangePoint, runBisect, type BisectRelease } from "@/lib/bisect";
+import { detectChangePoint, lastDays, runBisect, type BisectRelease } from "@/lib/bisect";
 import { buildDataset, dayToIso } from "@/lib/seed/dataset";
 import { generateSales } from "@/lib/seed/sales";
 import { fieldKey } from "@/lib/values";
@@ -58,5 +58,14 @@ describe("runBisect on seed data", () => {
   it("the binary search lands on the same release in log2(n) steps", () => {
     expect(res.firstBad?.prId).toBe(ds.incidents.categoryRemap.commitId);
     expect(res.steps.length).toBeLessThanOrEqual(Math.ceil(Math.log2(res.candidates.length + 1)) + 1);
+  });
+});
+
+describe("quick ranges", () => {
+  it("last n days ends on the given day and includes both ends", () => {
+    expect(lastDays("2026-12-01", 15)).toEqual({ from: "2026-11-17", to: "2026-12-01" });
+    expect(lastDays("2026-12-01", 30)).toEqual({ from: "2026-11-02", to: "2026-12-01" });
+    expect(lastDays("2026-12-01", 90)).toEqual({ from: "2026-09-03", to: "2026-12-01" }); // the whole seeded history
+    expect(lastDays("2026-03-01", 1)).toEqual({ from: "2026-03-01", to: "2026-03-01" });
   });
 });
