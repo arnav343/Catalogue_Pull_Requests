@@ -1,6 +1,6 @@
 // Fix Replay (pure): learns the team's recurring fixes of supplier data from the commit history and replays them on
 // new data. A fix is a change by a person (or an approved agent) to a value a supplier or an import wrote. When the same
-// change was made to several products of one supplier (always add " (Standard)" to the size, rename "piece" to
+// change was made to several products of one supplier (write the pen tip size "M" as "medium (M)", rename "piece" to
 // "pack"), it becomes a candidate rule. A person turns a rule on; it then only ever proposes values in pull requests.
 import { fieldKey, valuesEqual, type AuthorType, type Value } from "../values";
 

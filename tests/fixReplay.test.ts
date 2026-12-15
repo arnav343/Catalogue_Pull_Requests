@@ -47,15 +47,18 @@ describe("transforms", () => {
 
 describe("mining the seeded history", () => {
   it("finds the fixes: changes by a person to values a supplier or an import wrote", () => {
-    expect(events.length).toBe(127);
+    expect(events.length).toBe(123);
     expect(events.every((e) => e.author !== "Supplier bot")).toBe(true);
   });
 
   it("learns the recurring text fixes and the one exact mapping", () => {
-    const size = find("size", "(Standard)")!;
-    expect(size).toMatchObject({ supplier: "A", support: 10, transform: { type: "append", text: " (Standard)" } });
+    const size = find("size", "medium (M)")!;
+    expect(size).toMatchObject({ supplier: "A", support: 6, transform: { type: "map", from: "M", to: "medium (M)" } });
     expect(size.evidence.map((e) => e.author)).toEqual(["Anna"]);
-    expect(size.categories).toContain("Office > Writing > Ballpoint Pens");
+    expect(size.categories).toEqual(["Office > Writing > Ballpoint Pens"]);
+    // learned from cleaners only, so it is never proposed for gloves or storage bins
+    const concentrate = find("name", "(concentrate)")!;
+    expect(concentrate.categories).toEqual(["Warehouse & Operations > Cleaning > Cleaners"]);
     expect(find("name", "Brand quality")).toMatchObject({ supplier: "A", locale: "en", support: 10 });
     expect(find("unit", "piece")).toMatchObject({ transform: { type: "map", from: "piece", to: "pack" }, support: 3 });
     expect(candidates.every((c) => c.support >= 3)).toBe(true);
@@ -98,17 +101,20 @@ describe("mining the seeded history", () => {
 describe("replaying active rules", () => {
   const asRule = (c: Candidate, id: number, categories: string[] | null = c.categories): LearnedRule =>
     ({ id, supplier: c.supplier, attributeKey: c.attributeKey, locale: c.locale, transform: c.transform, categories });
-  const size = asRule(find("size", "(Standard)")!, 1);
+  const size = asRule(find("size", "medium (M)")!, 1);
 
   it("fixes an incoming value in scope, and nothing else", () => {
     const pen = { supplier: "A", category: "Office > Writing > Ballpoint Pens", attributeKey: "size", locale: "" };
-    expect(replayRules([size], { ...pen, value: "M" })).toMatchObject({ rule: { id: 1 }, value: "M (Standard)" });
-    expect(replayRules([size], { ...pen, value: "M (Standard)" })).toBeNull();
+    expect(replayRules([size], { ...pen, value: "M" })).toMatchObject({ rule: { id: 1 }, value: "medium (M)" });
+    expect(replayRules([size], { ...pen, value: "medium (M)" })).toBeNull();
+    expect(replayRules([size], { ...pen, value: "F" })).toBeNull();
     expect(replayRules([size], { ...pen, supplier: "B", value: "M" })).toBeNull();
     expect(replayRules([size], { ...pen, attributeKey: "colour", value: "M" })).toBeNull();
     expect(replayRules([size], { ...pen, category: "Office > Filing > Hanging Files", value: "M" })).toBeNull();
-    // turned on for the whole supplier: every supplier A category
-    expect(replayRules([{ ...size, categories: null }], { ...pen, category: "Office > Filing > Hanging Files", value: "M" })?.value).toBe("M (Standard)");
+    // turned on for the whole supplier: only sizes that are the word "M" change, never paper or toner sizes
+    const all = { ...size, categories: null };
+    expect(replayRules([all], { ...pen, category: "Office > Filing > Hanging Files", value: "M" })?.value).toBe("medium (M)");
+    for (const v of ["A4 80 g/m²", "CF259A", "DL", "A4, 5 cm", "TN-2420"]) expect(replayRules([all], { ...pen, value: v }), v).toBeNull();
   });
 
   it("supplier A's new gel pens (feed v2) arrive with the team's size notation once the rule covers the whole supplier", () => {
@@ -118,7 +124,7 @@ describe("replaying active rules", () => {
       // feeds carry no category: a new SKU is only in scope of rules for the whole supplier
       const field = { supplier: "A", category: String(p.data.category_path ?? ""), attributeKey: "size", locale: "", value: p.data.size };
       expect(replayRules([size], field)).toBeNull();
-      expect(replayRules([{ ...size, categories: null }], field)?.value).toBe("M (Standard)");
+      expect(replayRules([{ ...size, categories: null }], field)?.value).toBe("medium (M)");
     }
   });
 });
