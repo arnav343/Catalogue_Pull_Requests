@@ -15,7 +15,8 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
   const feeds = await listFeeds();
   const latest = new Map<string, number>();
   for (const f of feeds) latest.set(f.supplier, Math.max(latest.get(f.supplier) ?? 0, f.version));
-  const pending = feeds.filter((f) => f.version === latest.get(f.supplier) && f.version > 1);
+  // A merged feed is not previewed again: comparing it with main after the merge would show its own changes as conflicts.
+  const pending = feeds.filter((f) => f.version === latest.get(f.supplier) && f.version > 1 && f.pr_status !== "merged");
   const previews = new Map(await Promise.all(pending.map(async (f) => [f.id, await previewFeedMerge(f.id)] as const)));
 
   return (

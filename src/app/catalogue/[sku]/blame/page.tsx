@@ -17,6 +17,8 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
   const r = data.result;
   if (!r) return <EmptyState title="Nothing to blame"><Link className="link" href={`/catalogue/${sku}`}>Back to {sku}</Link></EmptyState>;
   const intro = r.introducedBy;
+  // Only copies written after the source value were copied from it; copies written with it or before it are not derived from it.
+  const stale = r.textCopies.filter((c) => c.copiedAfter);
 
   return (
     <div>
@@ -44,13 +46,13 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
           <Contrast tool="blame"
             without={{ headline: `Fix the ${r.channel.name} value by hand`, lines: [
               "where the value came from stays unknown, so it can happen again",
-              r.textCopies.length ? `${r.textCopies.length} copied text field${r.textCopies.length === 1 ? "" : "s"} stay wrong (${r.textCopies.map((c) => c.key).join(", ")})` : "",
+              stale.length ? `${stale.length} copied text field${stale.length === 1 ? "" : "s"} stay wrong (${stale.map((c) => c.key).join(", ")})` : "",
             ].filter(Boolean) }}
             withUs={{ headline: `Source found: commit #${intro.commitId} (${intro.author})`, lines: [
               intro.sourceRef ? `came in with ${intro.sourceRef}` : intro.message,
               r.textCopies.length ? `${r.textCopies.length} cop${r.textCopies.length === 1 ? "y" : "ies"} found in other fields` : "no copies in other fields",
-              "fix the source and every copy in one pull request",
-            ] }} />
+              stale.length ? "fix the source and every copy in one pull request" : r.textCopies.length ? "no copy was made after this value: nothing else to fix" : "",
+            ].filter(Boolean) }} />
         </div>
       )}
 
@@ -86,6 +88,7 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
                   <div className="flex flex-wrap items-center gap-2"><code>{c.key}</code>
                     {c.writtenBy && <>written by <CommitLink id={c.writtenBy.commitId} /> {c.writtenBy.author} ({fmtDate(c.writtenBy.createdAt).slice(0, 10)})</>}
                     {c.copiedAfter && <Badge tone="attention">copied after the value was introduced</Badge>}
+                    {c.sameCommit && <Badge tone="success">updated together with the source</Badge>}
                     <Link className="link ml-auto text-xs" href={`/catalogue/${sku}/history?field=${encodeURIComponent(c.key)}`}>history</Link></div>
                   <div className="mt-1 font-mono text-[13px] text-muted">{formatValue(c.value)}</div>
                 </li>
@@ -94,7 +97,7 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
           </Box>
           {intro && (
             <Box title="What to do">
-              <p className="p-4">Fix <code>{r.source.key}</code> at its source ({intro.sourceRef ?? `commit #${intro.commitId}`}) with a pull request; channel outputs that render it update on publish{r.textCopies.length ? `, but the ${r.textCopies.length} copied text field${r.textCopies.length === 1 ? "" : "s"} must be corrected too` : ""}.
+              <p className="p-4">Fix <code>{r.source.key}</code> at its source ({intro.sourceRef ?? `commit #${intro.commitId}`}) with a pull request; channel outputs that render it update on publish{stale.length ? `, but the ${stale.length} copied text field${stale.length === 1 ? "" : "s"} must be corrected too` : ""}.
                 {" "}<Link className="link" href="/pull-requests/new?kind=bulk_import">Create a CSV pull request</Link></p>
             </Box>
           )}

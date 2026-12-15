@@ -18,6 +18,7 @@ import { agentRunForPr } from "@/lib/agents/fixitService";
 import { prReadout, revenueAtRiskForPr } from "@/lib/readoutService";
 import { ResultsTab, RevenueAtRisk, verdictLabel } from "./results";
 import { rulesById, type LearnedRuleInfo } from "@/lib/learn/service";
+import { ConfirmButton } from "@/components/ConfirmButton";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -102,7 +103,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
             </div>
           </Box>
         </div>
-        <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} unresolved={unresolved} ms={impact.ms} review={review} />
+        <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} products={new Set(rows.filter((r) => !r.excluded).map((r) => r.productId)).size} unresolved={unresolved} ms={impact.ms} review={review} />
       </div>
 
       <div className="mt-6 flex gap-1 border-b border-border">
@@ -156,8 +157,8 @@ function ImpactCards({ impact, channels }: { impact: Impact; channels: ChannelDe
   );
 }
 
-function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved, ms, review }: {
-  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; unresolved: number; ms: number; review: ReviewCounts;
+function Actions({ prId, status, openRevert, mergedRevert, breaking, products, unresolved, ms, review }: {
+  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; products: number; unresolved: number; ms: number; review: ReviewCounts;
 }) {
   if (status === "merged") {
     return (
@@ -197,11 +198,16 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, unresolved,
           </div>
         )}
         <form action={mergePr}><input type="hidden" name="id" value={prId} />
-          <button disabled={blocked} className={`w-full rounded-md px-3 py-1.5 font-medium text-white ${breaking ? "bg-[#cf222e] hover:bg-[#a40e26]" : "bg-[#1f883d] hover:bg-[#1a7f37]"} disabled:opacity-50`}>
-            {breaking ? `Merge anyway (${breaking} breaking)` : "Approve & merge"}
-          </button>
+          {breaking ? (
+            <ConfirmButton disabled={blocked} message={`Merge anyway? ${breaking} product${breaking === 1 ? "" : "s"} will break on at least one channel.`}
+              className="w-full rounded-md border border-[#cf222e] bg-subtle px-3 py-1.5 font-medium text-danger hover:bg-del-bg disabled:opacity-50">
+              Merge anyway ({breaking} breaking)
+            </ConfirmButton>
+          ) : (
+            <button disabled={blocked} className="w-full rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37] disabled:opacity-50">Approve &amp; merge</button>
+          )}
         </form>
-        {breaking > 0 && (
+        {breaking > 0 && breaking < products && (
           <form action={mergePr}><input type="hidden" name="id" value={prId} /><input type="hidden" name="mode" value="exclude_breaking" />
             <button disabled={blocked} className="w-full rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37] disabled:opacity-50">
               Leave out {breaking} breaking product{breaking === 1 ? "" : "s"} and merge the rest

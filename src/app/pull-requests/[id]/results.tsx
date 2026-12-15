@@ -215,6 +215,7 @@ function Banner({ r, verdict, main, others, name, treated, scope, impact }: {
 export function RevenueAtRisk({ risks, names, dataTo }: { risks: ChannelRisk[]; names: Record<string, string>; dataTo: string }) {
   if (!risks.length) return null;
   const total = risks.reduce((s, r) => ({ expected: s.expected + r.expected, low: s.low + r.low, high: s.high + r.high }), { expected: 0, low: 0, high: 0 });
+  if (total.high === 0) return null; // e.g. only new SKUs with no sales yet: nothing to lose
   const ev = risks[0].evidence;
   const loss = risks[0].lossShare;
   return (

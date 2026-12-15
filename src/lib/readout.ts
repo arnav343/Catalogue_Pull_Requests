@@ -7,8 +7,8 @@
 //
 // Guards against false alarms (a release usually touches few products, and three channels are checked at once):
 // - intervals use Student's t (Welch–Satterthwaite) and are adjusted for the number of channels (Bonferroni);
-// - a verdict needs 14 days after the release, 30 sale-days of the changed products before it, and a passed placebo
-//   test: the same measurement on a fake release date just before the real one must find nothing.
+// - a verdict needs 14 days after the release and 30 sale-days of the changed products before it; "hurt" or "helped"
+//   also needs a passed placebo test: the same measurement on a fake release date just before the real one must find nothing.
 //
 // Release memory: effects pooled per kind of change and channel, and the measured revenue loss when the impact preview
 // predicted rejected listings. That evidence prices the next pull request (revenueAtRisk).

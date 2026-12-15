@@ -57,7 +57,7 @@ export interface BlameResult {
   /** Every channel output that renders the same source field. */
   channelCopies: Array<{ channel: string; name: string; outputField: string; value: Value }>;
   /** Other fields whose text contains the value, with the commit that wrote that text. */
-  textCopies: Array<{ key: string; value: Value; writtenBy: FieldChange | null; copiedAfter: boolean }>;
+  textCopies: Array<{ key: string; value: Value; writtenBy: FieldChange | null; copiedAfter: boolean; sameCommit: boolean }>;
 }
 
 export function blame(input: {
@@ -78,7 +78,9 @@ export function blame(input: {
   const textCopies = findTextCopies(value, input.product.fields, src.key).map((key) => {
     const own = input.history.filter((h) => h.key === key);
     const writtenBy = introducingChange(own, input.product.fields[key] ?? null);
-    return { key, value: input.product.fields[key] ?? null, writtenBy, copiedAfter: !!(writtenBy && introducedBy && writtenBy.commitId > introducedBy.commitId) };
+    // Written by the same commit as the source value: the copy was updated together with it (e.g. a fix that corrected both).
+    const sameCommit = !!(writtenBy && introducedBy && writtenBy.commitId === introducedBy.commitId);
+    return { key, value: input.product.fields[key] ?? null, writtenBy, copiedAfter: !!(writtenBy && introducedBy && writtenBy.commitId > introducedBy.commitId), sameCommit };
   });
 
   return {

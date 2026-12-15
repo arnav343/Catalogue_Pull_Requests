@@ -67,7 +67,7 @@ export async function createCsvPr(form: FormData) {
   const res = csvImport(text, attributes, [...products.values()]);
   const blocking = res.errors.filter((e) => !e.includes("will still be proposed"));
   if (blocking.length) redirect(`${back}&error=${encodeURIComponent(blocking.slice(0, 5).join(" "))}`);
-  const name = file instanceof File && file.name ? file.name : "pasted CSV";
+  const name = file instanceof File && file.size > 0 && file.name ? file.name : "pasted CSV";
   await create("bulk_import", `Bulk import: ${name} (${res.rows} rows)`, res.proposals, back);
 }
 

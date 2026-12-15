@@ -49,6 +49,25 @@ describe("blame on seed data (incident 5)", () => {
     expect(copies).toEqual(["description@es", "description@fr"]);
     expect(r.textCopies.every((c) => c.writtenBy?.commitId === w.translationCommitId && c.copiedAfter)).toBe(true);
     expect(r.channelCopies.map((c) => c.channel)).toEqual(["pdf_catalogue"]);
+    expect(r.textCopies.some((c) => c.sameCommit)).toBe(false);
+  });
+
+  it("after one commit fixes the weight and its copies, the copies are no longer reported as wrong", () => {
+    const fixId = 9999;
+    const fields: typeof product.fields = { ...product.fields, weight_kg: 0.25 };
+    const fix: FieldChange[] = [];
+    for (const key of ["description@es", "description@fr"]) {
+      const old = String(product.fields[key]);
+      const now = old.replace(/(?<![\d.,])2([.,])5(?!\d)/g, "0$125");
+      fields[key] = now;
+      fix.push({ commitId: fixId, author: "Anna", authorType: "user", message: "fix weight", sourceRef: null, createdAt: "", key, oldValue: old, newValue: now });
+    }
+    fix.push({ commitId: fixId, author: "Anna", authorType: "user", message: "fix weight", sourceRef: null, createdAt: "", key: "weight_kg", oldValue: 2.5, newValue: 0.25 });
+    const r = blame({ channels: CHANNELS, channelKey: "pdf_catalogue", outputField: "weight_kg", product: { ...product, fields }, history: [...history, ...fix] })!;
+    expect(r.introducedBy?.commitId).toBe(fixId);
+    expect(r.textCopies.length).toBeGreaterThan(0);
+    expect(r.textCopies.every((c) => !c.copiedAfter)).toBe(true); // nothing "stays wrong"
+    expect(r.textCopies.filter((c) => c.sameCommit).map((c) => c.key)).toEqual(["description@es", "description@fr"]);
   });
 
   it("blaming the French translation output leads to the translation commit", () => {

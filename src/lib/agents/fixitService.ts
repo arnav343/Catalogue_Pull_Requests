@@ -67,6 +67,16 @@ Rules:
 - Be brief in your own messages: one or two sentences about what you are doing.`;
 
 /** Runs the Fix-it agent on one failing rule of one channel. Returns the run id and the PR it opened (if any). */
+/** An open pull request that an earlier Fix-it run opened for the same channel rule, if any. */
+async function openAgentPr(channelKey: string, ruleIndex: number): Promise<number | null> {
+  const [row] = await db.select({ id: s.pullRequests.id }).from(s.agentRuns)
+    .innerJoin(s.pullRequests, eq(s.pullRequests.id, s.agentRuns.prId))
+    .where(and(eq(s.agentRuns.agent, "fixit"), eq(s.pullRequests.status, "open"),
+      sql`${s.agentRuns.trigger}->>'channel' = ${channelKey}`, sql`(${s.agentRuns.trigger}->>'ruleIndex')::int = ${ruleIndex}`))
+    .limit(1);
+  return row?.id ?? null;
+}
+
 export async function runFixitAgent(input: { channelKey: string; ruleIndex: number; requestedBy: string }): Promise<{ runId: number; prId: number | null }> {
   const log = new StepLog();
   const [channels, catalogue, productRows] = await Promise.all([
@@ -117,6 +127,11 @@ export async function runFixitAgent(input: { channelKey: string; ruleIndex: numb
       } else if (d.kind === "unsupported") {
         status = "no_fix"; summary = d.reason;
         log.add("outcome", "Not fixable by this agent", d.reason);
+      } else if (await openAgentPr(input.channelKey, input.ruleIndex)) {
+        // The fix is already waiting for review: its values are not on main yet, so the rule still fails. Do not open a second PR.
+        const open = await openAgentPr(input.channelKey, input.ruleIndex);
+        status = "no_fix"; summary = `PR #${open} from an earlier run already fixes this rule and is waiting for review. Merge or reject it first.`;
+        log.add("outcome", `PR #${open} is already open for this rule`, summary, { prId: open });
       } else {
         const field = feedKey(d.attributeKey, d.locale);
         log.add("plan", `Plan: rewrite ${field} of ${d.targets.length} products to at most ${d.max} characters`,

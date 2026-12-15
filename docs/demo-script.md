@@ -3,8 +3,12 @@
 Covers all five planted incidents ([demo-data.md](demo-data.md)). Start from a fresh database so the PR numbers match:
 
 ```bash
-npm run setup && npm run dev   # http://localhost:3000, acting as "Anna, PIM manager"
+npm run setup && npm run build && npm start   # http://localhost:3000, acting as "Anna, PIM manager"
 ```
+
+**Before every rehearsal and before going on stage: `npm run db:seed`** (about 20 s). The demo changes the data: a
+second run without reseeding has no supplier A feed to merge and different numbers. Use the production build, not
+`npm run dev`: dev mode takes several seconds per page.
 
 PR numbers below assume this order on a fresh seed (the seeded history is PRs #1–#41).
 
@@ -36,7 +40,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
 3. *(Optional, +20 s)* **Stress test** tab: *"And tomorrow?"* If suppliers raise the minimum advertised price by 5%,
    **3 more** ads break; by 10%, **8**; a 10% promotion on top, **11**. Without this change: **0**. The fuzzer ran
    880 edge-case variants (long names, missing GTIN, new sub-category, ...) in milliseconds.
-   Above the summary: **Revenue at risk if merged: €6,386** (range €4,989 – €7,578) over the next 28 days: what these
+   Above the summary: **Revenue at risk if merged: €6,386** (range €5,049 – €7,578) over the next 28 days: what these
    18 products made on Shopping ads, priced with what rejected listings cost before (PR #28: −100%).
 4. Click **Leave out 18 breaking products and merge the rest**: 22 products get the discount, one commit, one release.
 
@@ -48,7 +52,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
    who made our edit, and a plain-language explanation per conflict.
 3. **Bulk resolve**: for `name@en`, `description@en` and `material`, *always keep ours* (only where ours is a manual
    fix) → badge **manual fixes overwritten = 0**.
-4. **Approve & merge** (merge anyway: the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
+4. **Merge anyway (5 breaking)**, confirm (the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
    which is worth a follow-up with the supplier). The 3 missing SKUs are flagged, never deleted.
 5. *(+10 s)* Supplier C's v2 shows **✓ supplier caught up with 3 of your fixes**: the feed now sends the titles the
    team corrected by hand, so there is nothing to merge, and you can tell the supplier the issue is resolved.
@@ -143,7 +147,7 @@ pull request in step 5 shifts the PR numbers in this script by one.
 ## 4:40 — Metrics (20 s)
 
 **Metrics**: channel errors and listing rejections introduced by releases, manual fixes overwritten by imports
-(**0** for the supplier merge), time to find the cause (bisect run in ~200 ms, 4 steps), and bad changes caught before
+(**1**, from the seeded translation import #38; **0** for the supplier merge), time to find the cause (bisect run in ~200 ms, 4 steps), and bad changes caught before
 publishing (#42 rejected, #43 merged without its breaking products, #44 kept the team's fixes).
 
 ---
