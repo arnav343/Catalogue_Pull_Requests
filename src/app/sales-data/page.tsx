@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { CircleCheck } from "lucide-react";
 import { connection } from "next/server";
 import { headers } from "next/headers";
 import { salesStatus } from "@/lib/sales/service";
-import { Badge, Box, OptionalBadge, PageHeader, Notice } from "@/components/ui";
+import { Badge, Box, OptionalBadge, PageHeader, Notice, btn } from "@/components/ui";
 import { uploadSalesCsv } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -34,8 +35,8 @@ export default async function SalesDataPage({ searchParams }: { searchParams: SP
     <div className="space-y-4">
       <PageHeader title={<span>Daily sales data <OptionalBadge /></span>}
         subtitle="Everything that prevents damage works on product data and channel rules alone. Daily sales add the money view: revenue at risk, release results and bisect." />
-      {notice && <Notice tone="success">{notice}</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {notice && <Notice flash tone="success">{notice}</Notice>}
+      {error && <Notice flash tone="danger">{error}</Notice>}
 
       <Box title={<span>Status {connected ? <Badge tone="success">connected</Badge> : <Badge>not connected</Badge>}</span>}>
         {connected ? (
@@ -98,7 +99,7 @@ export default async function SalesDataPage({ searchParams }: { searchParams: SP
             <form action={uploadSalesCsv} className="space-y-2 p-4">
               <input type="file" name="file" accept=".csv,text/csv" className="block w-full rounded-md border border-border px-2 py-1.5" />
               <textarea name="csv" rows={4} placeholder={`date,sku,channel,units,revenue,rank\n${example},KOP-1001,marketplace,3,26.97,4`} className="w-full rounded-md border border-border px-2 py-1.5 font-mono text-xs" />
-              <button className="rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover">Import sales</button>
+              <SubmitButton className={btn("primary")} pendingLabel="Importing…">Import sales</SubmitButton>
             </form>
           </Box>
           <Box title="If a client will not share revenue">
@@ -114,3 +115,5 @@ export default async function SalesDataPage({ searchParams }: { searchParams: SP
     </div>
   );
 }
+
+export const metadata = { title: "Sales data" };

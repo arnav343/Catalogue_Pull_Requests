@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { productHistory } from "@/lib/blameService";
 import { formatValue } from "@/lib/values";
-import { AuthorTypeBadge, CommitLink, EmptyState, FieldName, PageHeader, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, CommitLink, EmptyState, FieldName, PageHeader, Time } from "@/components/ui";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -30,7 +30,7 @@ export default async function FieldHistoryPage({ params, searchParams }: { param
             <li key={`${h.commitId}-${h.key}-${i}`} className="mb-3 ml-5">
               <span className="absolute -left-[7px] mt-1.5 h-3 w-3 rounded-full border-2 border-canvas bg-accent" />
               <div className="flex flex-wrap items-center gap-2"><CommitLink id={h.commitId} /><AuthorTypeBadge value={h.authorType} /><b>{h.author}</b>
-                <span className="text-xs text-muted">{fmtDate(h.createdAt)}</span>{!field && <code className="text-xs">{h.key}</code>}</div>
+                <span className="text-xs text-muted"><Time d={h.createdAt} /></span>{!field && <code className="text-xs">{h.key}</code>}</div>
               <div className="text-muted">{h.message}{h.sourceRef && <span className="ml-1 font-mono text-xs">({h.sourceRef})</span>}</div>
               <div className="mt-1 font-mono text-[13px]"><span className="bg-del-bg px-1">{formatValue(h.oldValue)}</span> → <span className="bg-add-bg px-1">{formatValue(h.newValue)}</span></div>
             </li>
@@ -39,4 +39,8 @@ export default async function FieldHistoryPage({ params, searchParams }: { param
       )}
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }) {
+  return { title: `History · ${decodeURIComponent((await params).sku)}` };
 }

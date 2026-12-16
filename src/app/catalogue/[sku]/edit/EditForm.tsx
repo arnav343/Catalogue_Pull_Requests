@@ -97,7 +97,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
     <form action={createManualEditPr} className="space-y-4">
       <input type="hidden" name="sku" value={sku} />
       <input type="hidden" name="edits" value={JSON.stringify(edits)} />
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice flash tone="danger">{error}</Notice>}
 
       <div className="rounded-md border border-border">
         <div className="flex items-center gap-1 border-b border-border bg-subtle px-3 pt-2">

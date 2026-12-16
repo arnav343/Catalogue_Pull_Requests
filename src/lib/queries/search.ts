@@ -30,3 +30,9 @@ export async function quickSearch(raw: string): Promise<SearchResults> {
   ]);
   return { products: [...products], pullRequests: [...pullRequests] };
 }
+
+/** Just the title of a pull request, for the browser tab. */
+export async function prTitle(id: number): Promise<string | null> {
+  const [row] = await db.execute<{ title: string }>(sql`select title from pull_requests where id = ${id}`);
+  return row?.title ?? null;
+}

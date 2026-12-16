@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { blameField } from "@/lib/blameService";
 import { formatValue } from "@/lib/values";
-import { AuthorTypeBadge, Badge, Box, CommitLink, Contrast, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, Badge, Box, CommitLink, Contrast, EmptyState, PageHeader, fmtDate, Time } from "@/components/ui";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -64,7 +64,7 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
               return (
                 <li key={h.commitId} className={`border-t border-border px-4 py-2 first:border-t-0 ${isIntro ? "bg-del-bg" : ""}`}>
                   <div className="flex flex-wrap items-center gap-2"><CommitLink id={h.commitId} /><AuthorTypeBadge value={h.authorType} /><span>{h.author}</span>
-                    <span className="text-xs text-muted">{fmtDate(h.createdAt)}</span>{h.sourceRef && <span className="font-mono text-xs text-muted">{h.sourceRef}</span>}
+                    <span className="text-xs text-muted"><Time d={h.createdAt} /></span>{h.sourceRef && <span className="font-mono text-xs text-muted">{h.sourceRef}</span>}
                     {isIntro && <Badge tone="danger">first commit with the current value</Badge>}</div>
                   <div className="mt-0.5">{h.message}</div>
                   <div className="mt-1 font-mono text-[13px]"><span className="bg-del-bg px-1">{formatValue(h.oldValue)}</span> → <span className="bg-add-bg px-1">{formatValue(h.newValue)}</span></div>
@@ -105,4 +105,8 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
       </div>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }) {
+  return { title: `Blame · ${decodeURIComponent((await params).sku)}` };
 }

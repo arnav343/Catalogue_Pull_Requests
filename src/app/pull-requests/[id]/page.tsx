@@ -9,11 +9,13 @@ import { prFacts, summarizeImpact } from "@/lib/pr/summary";
 import { explainPr } from "@/lib/explain";
 import type { ChannelDef, Issue } from "@/lib/channels/engine";
 import { formatValue, valuesEqual } from "@/lib/values";
-import { Badge, Box, ChannelIcon, CommitLink, Contrast, EmptyState, FieldName, Notice, ProductImage, ValueView, btn, fmtDate } from "@/components/ui";
-import { Bot, CircleCheck, CircleX, Pause, Pencil, SearchX, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { Badge, Box, ChannelIcon, CommitLink, Contrast, EmptyState, FieldName, Notice, ProductImage, ValueView, btn, Time } from "@/components/ui";
+import { ArrowUp, Bot, CircleCheck, CircleX, Pause, Pencil, SearchX, Sparkles, TriangleAlert, Undo2, Wand2 } from "lucide-react";
 import { fieldName } from "@/lib/values";
 import { KindBadge, StatusBadge } from "../badges";
-import { fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr } from "../actions";
+import { fixAllSuggestedAction, fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr } from "../actions";
+import { SubmitButton } from "@/components/SubmitButton";
+import { prTitle } from "@/lib/queries/search";
 import { productDecision, reviewCounts, suggestFixes, type Decision, type FixSuggestion, type ReviewCounts } from "@/lib/pr/review";
 import { ConflictsTab } from "./conflicts";
 import { agentRunForPr } from "@/lib/agents/fixitService";
@@ -77,9 +79,9 @@ export default async function PrPage({ params, searchParams }: { params: Promise
       <h1 className="text-2xl">{pr.title} <span className="font-light text-muted">#{pr.id}</span></h1>
       <div className="mt-2 flex flex-wrap items-center gap-2 border-b border-border pb-3 text-muted">
         <StatusBadge status={pr.status} /><KindBadge kind={pr.kind} />
-        <span><b className="text-fg">{pr.createdBy}</b> opened {fmtDate(pr.createdAt)}</span>
+        <span><b className="text-fg">{pr.createdBy}</b> opened <Time d={pr.createdAt} /></span>
         <span>· {products} products · {rows.length} fields</span>
-        {pr.mergeCommitId && <span>· merged as <CommitLink id={pr.mergeCommitId} /> {fmtDate(pr.mergedAt)}</span>}
+        {pr.mergeCommitId && <span>· merged as <CommitLink id={pr.mergeCommitId} /> <Time d={pr.mergedAt} /></span>}
         {reverts.map((r) => <Badge key={r.id} tone={r.status === "merged" ? "danger" : "attention"}>{r.status === "merged" ? "reverted by" : "revert open:"} <Link href={`/pull-requests/${r.id}`} className="ml-1 underline">#{r.id}</Link></Badge>)}
         {agentRun && <Badge tone="accent"><Bot size={12} aria-hidden />opened by an agent · <Link href={`/agents/${agentRun.id}`} className="ml-1 underline">run #{agentRun.id}</Link></Badge>}
         {pr.revertOfPrId && <Badge tone="attention">reverts <Link href={`/pull-requests/${pr.revertOfPrId}`} className="ml-1 underline">#{pr.revertOfPrId}</Link></Badge>}
@@ -88,8 +90,8 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         {pr.learnedRuleId && <Badge tone="accent"><Sparkles size={12} aria-hidden />applies a learned fix · <Link href={`/learned-fixes#rule-${pr.learnedRuleId}`} className="ml-1 underline">{learnedRules.get(pr.learnedRuleId)?.description ?? "rule"}</Link></Badge>}
       </div>
       {pr.description && <p className="mt-3 max-w-4xl whitespace-pre-wrap text-muted">{pr.description}</p>}
-      {notice && <Notice tone="success" className="mt-3">{notice}</Notice>}
-      {error && <Notice tone="danger" className="mt-3">{error}</Notice>}
+      {notice && <Notice flash tone="success" className="mt-3">{notice}</Notice>}
+      {error && <Notice flash tone="danger" className="mt-3">{error}</Notice>}
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">
@@ -103,16 +105,21 @@ export default async function PrPage({ params, searchParams }: { params: Promise
             </div>
           </Box>
         </div>
-        <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} products={new Set(rows.filter((r) => !r.excluded).map((r) => r.productId)).size} unresolved={unresolved} ms={impact.ms} review={review} />
+        <div id="review" className="scroll-mt-20"><Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} products={new Set(rows.filter((r) => !r.excluded).map((r) => r.productId)).size} unresolved={unresolved} ms={impact.ms} review={review} /></div>
       </div>
 
-      <div className="mt-8 flex gap-5 overflow-x-auto border-b border-border">
+      <div className="sticky top-14 z-20 -mx-1 mt-8 flex items-end gap-5 overflow-x-auto border-b border-border bg-canvas/95 px-1 pt-2 backdrop-blur">
         {tabs.map((t) => (
           <Link key={t.key} href={`/pull-requests/${pr.id}?tab=${t.key}`}
             aria-current={t.key === tab ? "page" : undefined} className={`-mb-px shrink-0 border-b-2 px-0.5 pb-2 whitespace-nowrap ${t.key === tab ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:border-border-strong hover:text-fg"}`}>
             {t.label} <span className="tabular ml-1 rounded-full bg-hover px-1.5 py-px text-xs font-normal text-muted">{t.count}</span>
           </Link>
         ))}
+        {pr.status === "open" && (
+          <a href="#review" className="ml-auto mb-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted hover:bg-hover hover:text-fg">
+            {impact.breakingProductIds.length > 0 && <Badge tone="danger">{impact.breakingProductIds.length} breaking</Badge>}Review &amp; merge <ArrowUp size={14} aria-hidden />
+          </a>
+        )}
       </div>
       <div className="mt-4">
         {tab === "conflicts" && <ConflictsTab pr={pr} rows={conflicts} page={Math.max(1, Number(one(sp.cpage)) || 1)} />}
@@ -170,7 +177,7 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
             <Link href={`/pull-requests/${openRevert}`} className={btn("secondary")}>View open revert #{openRevert}</Link>
           ) : (
             <form action={revertPr}><input type="hidden" name="id" value={prId} />
-              <button className={`w-full ${btn("secondary")}`}><Undo2 size={15} aria-hidden />Revert</button>
+              <SubmitButton className={`w-full ${btn("secondary")}`} pendingLabel="Opening revert…"><Undo2 size={15} aria-hidden />Revert</SubmitButton>
             </form>
           )}
           <p className="text-xs text-muted">Revert opens a new pull request that restores the values from before this merge, with its own impact preview. Fields changed again since are left alone.</p>
@@ -205,18 +212,18 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
               Merge anyway ({breaking} breaking)
             </ConfirmButton>
           ) : (
-            <button disabled={blocked} className={`w-full ${btn("merge")}`}>Approve &amp; merge</button>
+            <SubmitButton disabled={blocked} className={`w-full ${btn("merge")}`} pendingLabel="Merging…">Approve &amp; merge</SubmitButton>
           )}
         </form>
         {breaking > 0 && breaking < products && (
           <form action={mergePr}><input type="hidden" name="id" value={prId} /><input type="hidden" name="mode" value="exclude_breaking" />
-            <button disabled={blocked} className={`w-full text-center whitespace-normal! ${btn("primary")}`}>
+            <SubmitButton disabled={blocked} className={`w-full text-center whitespace-normal! ${btn("primary")}`} pendingLabel="Merging…">
               Leave out {breaking} breaking product{breaking === 1 ? "" : "s"} and merge the rest
-            </button>
+            </SubmitButton>
           </form>
         )}
         <form action={rejectPr}><input type="hidden" name="id" value={prId} />
-          <button className={`w-full ${btn("danger")}`}>Reject</button>
+          <SubmitButton className={`w-full ${btn("danger")}`} pendingLabel="Rejecting…">Reject</SubmitButton>
         </form>
         <p className="text-xs text-muted">Merging creates one commit and one release (published now). Preview took {Math.round(ms)} ms.</p>
       </div>
@@ -294,6 +301,16 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
 
   return (
     <div>
+      {open && suggestions.size > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-accent-border bg-accent-bg px-4 py-2.5">
+          <Wand2 size={16} className="text-accent" aria-hidden />
+          <span><b>{suggestions.size}</b> breaking field{suggestions.size === 1 ? " has" : "s have"} a suggested fix that passes the channel rule.</span>
+          <form action={fixAllSuggestedAction} className="ml-auto">
+            <input type="hidden" name="id" value={prId} /><input type="hidden" name="back" value={back} />
+            <SubmitButton className={btn("primary", "sm")} pendingLabel="Applying…">Apply all {suggestions.size} suggested fixes</SubmitButton>
+          </form>
+        </div>
+      )}
       <form className="mb-3 flex flex-wrap items-center gap-2" action={`/pull-requests/${prId}`}>
         <input type="hidden" name="tab" value="files" />
         <select name="channel" aria-label="Channel" defaultValue={filter.channel} className="rounded-md border border-border px-2 py-1">
@@ -489,4 +506,10 @@ function StressTest({ report }: { report: FuzzReport }) {
       )}
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const id = Number((await params).id);
+  const title = Number.isInteger(id) ? await prTitle(id) : null;
+  return { title: title ? `#${id} ${title}` : `Pull request #${(await params).id}` };
 }

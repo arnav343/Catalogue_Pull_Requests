@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { CircleCheck, CircleX, Sparkles } from "lucide-react";
 import { connection } from "next/server";
 import { learnedFixesOverview, type RuleView } from "@/lib/learn/service";
@@ -28,8 +29,8 @@ export default async function LearnedFixesPage({ searchParams }: { searchParams:
     <div className="space-y-4">
       <PageHeader title={<span>Learned fixes <Badge tone="accent">Fix Replay</Badge></span>}
         subtitle="Patterns learned from the fixes your team keeps making by hand. Turn one on and new supplier feeds arrive already fixed. Nothing changes without review." />
-      {notice && <Notice tone="success">{notice}</Notice>}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {notice && <Notice flash tone="success">{notice}</Notice>}
+      {error && <Notice flash tone="danger">{error}</Notice>}
 
       <StatGrid>
         {[
@@ -101,7 +102,7 @@ function Decide({ r, decision, scope, label, tone = "plain", title }: { r: RuleV
       <input type="hidden" name="key" value={r.key} /><input type="hidden" name="decision" value={decision} />
       {scope && <input type="hidden" name="scope" value={scope} />}
       <input type="hidden" name="label" value={`${r.fieldLabel}: ${r.description}`} />
-      <button title={title} className={`${BTN} ${cls}`}>{label}</button>
+      <SubmitButton title={title} className={`${BTN} ${cls}`}>{label}</SubmitButton>
     </form>
   );
 }
@@ -170,7 +171,7 @@ function RuleCard({ r }: { r: RuleView }) {
           {r.openPrId ? <Link href={`/pull-requests/${r.openPrId}`} className={`${BTN} border-border bg-subtle hover:bg-hover`}>View PR #{r.openPrId} →</Link>
             : r.check.products > 0 && r.id && (
               <form action={applyRuleAction}><input type="hidden" name="ruleId" value={r.id} />
-                <button className={`${BTN} border-primary bg-primary text-white hover:bg-primary-hover`}>Apply to {plural(r.check.products, "existing product")} → pull request</button>
+                <SubmitButton className={`${BTN} border-primary bg-primary text-white hover:bg-primary-hover`} pendingLabel="Opening pull request…">Apply to {plural(r.check.products, "existing product")} → pull request</SubmitButton>
               </form>
             )}
           <Decide r={r} decision="reset" label="Turn off" />
@@ -210,3 +211,5 @@ function NotLearnedBox({ items }: { items: Array<NotLearned & { fieldLabel: stri
     </Box>
   );
 }
+
+export const metadata = { title: "Learned fixes" };

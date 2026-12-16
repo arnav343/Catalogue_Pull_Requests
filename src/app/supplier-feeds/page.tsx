@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { CircleCheck, CircleX } from "lucide-react";
 import { connection } from "next/server";
 import { listFeeds, previewFeedMerge } from "@/lib/merge/service";
 import { naiveOverwrites } from "@/lib/merge/threeWay";
-import { Badge, Box, PageHeader, fmtDate, Notice } from "@/components/ui";
+import { Badge, Box, PageHeader, Notice, Time, btn } from "@/components/ui";
 import { formatValue } from "@/lib/values";
 import { createFeedPr } from "../pull-requests/actions";
 
@@ -23,7 +24,7 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
   return (
     <div>
       <PageHeader title="Supplier feeds" subtitle="New feed versions are merged three ways: previous feed (base), new feed (theirs) and main (ours). Manual fixes are never overwritten silently." />
-      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
       <div className="space-y-4">
         {["A", "B", "C"].filter((sup) => feeds.some((f) => f.supplier === sup)).map((sup) => (
           <Box key={sup} title={`Supplier ${sup}`}>
@@ -34,18 +35,22 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                 <div key={f.id} className="flex flex-wrap items-start gap-3 border-t border-border px-4 py-3 first:border-t-0">
                   <div className="w-20 font-mono font-semibold">v{f.version}</div>
                   <div className="min-w-0 flex-1">
-                    <div>{f.rows} rows · received {fmtDate(f.received_at)}</div>
+                    <div className="text-muted">{f.rows.toLocaleString("en")} rows · received <Time d={f.received_at} /></div>
                     {m && (
-                      <div className="mt-1 flex flex-wrap gap-1 text-xs">
-                        <Badge tone="accent">{m.stats.updates} clean updates</Badge>
-                        <Badge tone={m.stats.conflicts ? "attention" : "success"}>{m.stats.conflicts} conflicts</Badge>
-                        <Badge>{m.stats.keptOurs} unchanged by supplier</Badge>
-                        {m.stats.caughtUp > 0 && <Badge tone="success"><CircleCheck size={11} aria-hidden />supplier caught up with {m.stats.caughtUp} of your fixes</Badge>}
-                        {m.additions.length > 0 && <Badge tone="accent">{m.additions.length} new SKUs</Badge>}
-                        {m.missing.length > 0 && <Badge tone="danger">{m.missing.length} SKUs missing (flag only, never deleted): {m.missing.join(", ")}</Badge>}
-                        <Badge tone="danger"><CircleX size={11} aria-hidden />a plain import would overwrite {naiveOverwrites(m)} manual fixes</Badge>
-                        <Badge tone="success"><CircleCheck size={11} aria-hidden />three-way merge overwrites 0</Badge>
-                      </div>
+                      <>
+                        <div className="tabular mt-1 flex flex-wrap gap-x-4 gap-y-0.5">
+                          <span><b>{m.stats.updates.toLocaleString("en")}</b> <span className="text-muted">clean updates</span></span>
+                          <span className={m.stats.conflicts ? "text-attention" : ""}><b>{m.stats.conflicts}</b> <span className={m.stats.conflicts ? "" : "text-muted"}>conflicts</span></span>
+                          <span><b>{m.stats.keptOurs.toLocaleString("en")}</b> <span className="text-muted">unchanged by supplier</span></span>
+                          {m.additions.length > 0 && <span><b>{m.additions.length}</b> <span className="text-muted">new SKUs</span></span>}
+                          {m.stats.caughtUp > 0 && <span className="text-success"><CircleCheck size={13} className="mr-1 inline align-[-2px]" aria-hidden />supplier caught up with {m.stats.caughtUp} of your fixes</span>}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px]">
+                          <span className={naiveOverwrites(m) ? "text-danger" : "text-muted"}><CircleX size={13} className="mr-1 inline align-[-2px]" aria-hidden />A plain import would overwrite {naiveOverwrites(m)} manual fixes</span>
+                          <span className="text-success"><CircleCheck size={13} className="mr-1 inline align-[-2px]" aria-hidden />Three-way merge overwrites 0</span>
+                        </div>
+                        {m.missing.length > 0 && <div className="mt-1 text-[13px] text-attention">{m.missing.length} SKUs missing from this feed (flagged, never deleted): <span className="font-mono">{m.missing.join(", ")}</span></div>}
+                      </>
                     )}
                     {m && m.caughtUp.length > 0 && (
                       <details className="mt-1 text-xs">
@@ -61,7 +66,7 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                     {f.pr_id ? <Link className="link" href={`/pull-requests/${f.pr_id}`}>PR #{f.pr_id} ({f.pr_status})</Link>
                       : m ? (
                         <form action={createFeedPr}><input type="hidden" name="feedId" value={f.id} />
-                          <button className="rounded-md bg-primary px-3 py-1.5 font-medium text-white hover:bg-primary-hover">Open merge pull request</button>
+                          <SubmitButton className={btn("primary")} pendingLabel="Merging three ways…">Open merge pull request</SubmitButton>
                         </form>
                       ) : <Badge tone="success">imported</Badge>}
                   </div>
@@ -74,3 +79,5 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
     </div>
   );
 }
+
+export const metadata = { title: "Supplier feeds" };

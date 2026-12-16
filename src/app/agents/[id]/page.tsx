@@ -5,7 +5,7 @@ import { connection } from "next/server";
 import { getAgentRun } from "@/lib/agents/fixitService";
 import type { AgentStep } from "@/lib/agents/runtime";
 import { revertPr } from "@/app/pull-requests/actions";
-import { Badge, Box, PageHeader, fmtDate } from "@/components/ui";
+import { Badge, Box, PageHeader, Time } from "@/components/ui";
 import { RunStatus } from "../status";
 
 const ICON: Record<AgentStep["kind"], LucideIcon> = { plan: Compass, think: MessageSquare, tool: Wrench, result: FileText, check: CircleCheck, outcome: Flag, error: TriangleAlert };
@@ -23,7 +23,7 @@ export default async function AgentRunPage({ params }: { params: Promise<{ id: s
     <div>
       <PageHeader
         title={<span className="inline-flex items-center gap-2"><Bot size={22} className="text-muted" aria-hidden />{run.title} <span className="font-normal text-muted">run #{run.id}</span></span>}
-        subtitle={<>Requested by {run.createdBy} · {fmtDate(run.createdAt)} · {(run.durationMs / 1000).toFixed(1)} s · {run.mode === "llm" ? `AI (${run.model}), ${run.tokensIn + run.tokensOut} tokens` : "offline method (no API key)"}</>}
+        subtitle={<>Requested by {run.createdBy} · <Time d={run.createdAt} /> · {(run.durationMs / 1000).toFixed(1)} s · {run.mode === "llm" ? `AI (${run.model}), ${run.tokensIn + run.tokensOut} tokens` : "offline method (no API key)"}</>}
         actions={<RunStatus status={run.status} prId={run.prId} />}
       />
 
@@ -63,4 +63,8 @@ export default async function AgentRunPage({ params }: { params: Promise<{ id: s
       <p className="mt-3 text-xs text-muted">Agents can only open pull requests. Every proposal is checked by the same impact preview as any other change, and only a person can merge.</p>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  return { title: `Agent run #${(await params).id}` };
 }

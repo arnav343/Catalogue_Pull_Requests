@@ -50,3 +50,7 @@ export default async function EditProductPage({ params, searchParams }: { params
     </div>
   );
 }
+
+export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }) {
+  return { title: `Edit · ${decodeURIComponent((await params).sku)}` };
+}

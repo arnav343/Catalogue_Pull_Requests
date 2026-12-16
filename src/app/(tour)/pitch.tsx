@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowRight, GitPullRequestArrow } from "lucide-react";
 import type { SceneLabel } from "./scene";
 
 export interface PitchStats {
@@ -12,7 +13,7 @@ export interface PitchStats {
 function Stat({ value, label }: { value: ReactNode; label: string }) {
   return (
     <div className="rounded-lg border border-white/10 bg-white/5 px-4 py-3 backdrop-blur-sm">
-      <div className="text-2xl font-semibold text-white">{value}</div>
+      <div className="text-2xl font-semibold tabular-nums tracking-tight text-white">{value}</div>
       <div className="text-xs text-white/60">{label}</div>
     </div>
   );
@@ -22,8 +23,8 @@ function Section({ kicker, title, children }: { kicker: string; title: ReactNode
   return (
     <section className="flex min-h-screen items-center px-6 sm:px-16">
       <div className="max-w-xl">
-        <div className="mb-3 text-xs font-semibold uppercase tracking-[0.2em] text-[#fd8c73]">{kicker}</div>
-        <h2 className="text-3xl font-semibold leading-tight text-white sm:text-5xl">{title}</h2>
+        <div className="mb-3 text-sm font-medium text-white/50">{kicker}</div>
+        <h2 className="text-3xl font-semibold leading-tight tracking-tight text-white sm:text-5xl">{title}</h2>
         <div className="mt-5 space-y-4 text-base leading-relaxed text-white/75 sm:text-lg">{children}</div>
       </div>
     </section>
@@ -100,26 +101,26 @@ export function Pitch({ stats }: { stats: PitchStats }) {
       <nav aria-label="Sections" className="fixed right-4 top-1/2 z-20 hidden -translate-y-1/2 flex-col gap-3 sm:flex">
         {SECTIONS.map((s, i) => (
           <button key={s} onClick={() => goTo(i)} aria-label={s} aria-current={active === i ? "step" : undefined}
-            className={`h-2.5 w-2.5 rounded-full transition-all ${active === i ? "scale-125 bg-[#fd8c73]" : "bg-white/30 hover:bg-white/60"}`} />
+            className={`h-2.5 w-2.5 rounded-full transition-all ${active === i ? "scale-125 bg-white" : "bg-white/30 hover:bg-white/60"}`} />
         ))}
       </nav>
 
       <header className="fixed left-0 right-0 top-0 z-20 flex items-center gap-3 px-6 py-4 sm:px-16">
-        <span className="text-lg">📦</span>
-        <span className="font-semibold">Catalogue Pull Requests</span>
-        <Link href="/pull-requests" className="ml-auto rounded-md border border-white/20 px-3 py-1.5 text-sm text-white/90 hover:bg-white/10">Open the app →</Link>
+        <span className="inline-flex h-7 w-7 items-center justify-center rounded-md bg-white text-[#1b1f24]"><GitPullRequestArrow size={16} strokeWidth={2} aria-hidden /></span>
+        <span className="font-semibold tracking-tight">Catalogue Pull Requests</span>
+        <Link href="/pull-requests" className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-white/20 px-3 py-1.5 text-sm text-white/90 hover:bg-white/10">Open the app <ArrowRight size={14} aria-hidden /></Link>
       </header>
 
       <main className="relative z-10">
         <section className="flex min-h-screen items-center px-6 sm:px-16">
           <div className="max-w-2xl">
-            <div className="mb-4 text-xs font-semibold uppercase tracking-[0.2em] text-[#fd8c73]">Catalogue Pull Requests</div>
-            <h1 className="text-5xl font-semibold leading-[1.05] sm:text-7xl">GitHub for<br />product data.</h1>
+            <div className="mb-4 text-sm font-medium text-white/50">Catalogue Pull Requests</div>
+            <h1 className="text-5xl font-semibold leading-[1.05] tracking-tight sm:text-7xl">GitHub for<br />product data.</h1>
             <p className="mt-6 max-w-lg text-lg text-white/75">
               Every dot is one of the {stats.products.toLocaleString("en")} products in this catalogue. Scroll to see what happens when someone changes them.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button onClick={() => goTo(1)} className="rounded-md bg-[#fd8c73] px-5 py-2.5 font-semibold text-[#1f2328] hover:bg-[#ffa28d]">Take the tour ↓</button>
+              <button onClick={() => goTo(1)} className="inline-flex items-center gap-2 rounded-md bg-white px-5 py-2.5 font-semibold text-[#1b1f24] hover:bg-white/90">Take the tour <ArrowDown size={16} aria-hidden /></button>
               <Link href="/pull-requests" className="rounded-md border border-white/20 px-5 py-2.5 text-white/90 hover:bg-white/10">Open the app</Link>
             </div>
           </div>
@@ -152,14 +153,14 @@ export function Pitch({ stats }: { stats: PitchStats }) {
         <Section kicker="4 · Bisect" title="Sales dropped? Bisect finds the release.">
           <p>Bisect searches the release history against daily sales, halving the candidates at each step until it finds the change behind the drop. It also tells you when the channel changed its rules and not you.</p>
           <div className="grid max-w-sm grid-cols-2 gap-3 pt-2">
-            <Stat value={stats.medianBisectMs === null ? "—" : `${stats.medianBisectMs} ms`} label={stats.medianBisectMs === null ? "no bisect run yet" : "median time to find the cause"} />
+            <Stat value={stats.medianBisectMs === null ? <span className="text-lg text-white/60">Not measured yet</span> : `${stats.medianBisectMs} ms`} label={stats.medianBisectMs === null ? "no bisect run yet" : "median time to find the cause"} />
           </div>
         </Section>
 
         <Section kicker="5 · Better every day" title="AI proposes. Checks verify. A person merges.">
           <p>Agents draft fixes as pull requests, deterministic checks verify them, and nothing ships without a human merge. After every release, Catalogue Pull Requests measures what the change really did to sales.</p>
           <div className="flex flex-wrap gap-3 pt-2">
-            <Link href="/pull-requests" className="rounded-md bg-[#fd8c73] px-5 py-2.5 font-semibold text-[#1f2328] hover:bg-[#ffa28d]">Open pull requests</Link>
+            <Link href="/pull-requests" className="rounded-md bg-white px-5 py-2.5 font-semibold text-[#1b1f24] hover:bg-white/90">Open pull requests</Link>
             <Link href="/bisect" className="rounded-md border border-white/20 px-5 py-2.5 text-white/90 hover:bg-white/10">Run a bisect</Link>
             <Link href="/releases" className="rounded-md border border-white/20 px-5 py-2.5 text-white/90 hover:bg-white/10">Release results</Link>
           </div>

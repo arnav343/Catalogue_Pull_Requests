@@ -125,3 +125,5 @@ function Stat({ label, value, sub, tone }: { label: string; value: string | numb
     </div>
   );
 }
+
+export const metadata = { title: "Release results" };

@@ -74,3 +74,5 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
     </div>
   );
 }
+
+export const metadata = { title: "Catalogue" };

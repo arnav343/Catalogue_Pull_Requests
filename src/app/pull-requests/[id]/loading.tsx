@@ -1,5 +1,5 @@
-import { LoadingRows } from "@/components/ui";
+import { LoadingPr } from "@/components/ui";
 
 export default function Loading() {
-  return <LoadingRows />;
+  return <LoadingPr />;
 }

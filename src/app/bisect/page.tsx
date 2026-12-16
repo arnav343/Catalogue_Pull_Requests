@@ -13,7 +13,8 @@ import { loadChannels } from "@/lib/pr/service";
 import { listCategories } from "@/lib/queries/catalogue";
 import { formatValue } from "@/lib/values";
 import { LineChart } from "@/components/LineChart";
-import { Badge, Box, Contrast, EmptyState, OptionalBadge, PageHeader, Notice } from "@/components/ui";
+import { Badge, Box, Contrast, EmptyState, OptionalBadge, PageHeader, Notice, btn } from "@/components/ui";
+import { SubmitButton } from "@/components/SubmitButton";
 import { revertAction, runBisectAction } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -45,7 +46,7 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
   return (
     <div>
       <PageHeader title={<span>Bisect <OptionalBadge /></span>} subtitle="Find the published change behind a sales or ranking drop, like git bisect over catalogue releases." />
-      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
       {!latest && <div className="mb-4 rounded-md border border-attention-border bg-attention-bg px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
 
       <form action={runBisectAction} className="mb-6 flex flex-wrap items-end gap-2">
@@ -59,7 +60,7 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
           <select name="brand" defaultValue={params.brand} className={input}><option value="">All brands</option>{brands.map((b) => <option key={b.brand} value={b.brand}>{b.brand}</option>)}</select></label>
         <label className="flex flex-col gap-1 text-xs text-muted">From<input type="date" name="from" defaultValue={params.from} className={input} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted">To<input type="date" name="to" defaultValue={params.to} className={input} /></label>
-        <button className="rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover">Run bisect</button>
+        <SubmitButton className={btn("primary")} pendingLabel="Bisecting…">Run bisect</SubmitButton>
         {latest && (
           <div className="flex w-full flex-wrap items-center gap-1 text-xs text-muted">
             <span>Quick range:</span>
@@ -177,7 +178,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
               ))}
             </tbody></table>
             <form action={revertAction}><input type="hidden" name="prId" value={top.release.prId} /><input type="hidden" name="run" value={runId} />
-              <button className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover"><Undo2 size={14} className="mr-1 inline align-[-2px]" aria-hidden />Create revert PR for #{top.release.prId}</button>
+              <SubmitButton className={btn("secondary")} pendingLabel="Opening revert…"><Undo2 size={14} className="mr-1 inline align-[-2px]" aria-hidden />Create revert PR for #{top.release.prId}</SubmitButton>
               <span className="ml-2 text-xs text-muted">Opens a pull request with the old values (impact preview included); nothing is published until it is merged.</span>
             </form>
             <p><Link className="link" href={`/pull-requests/${top.release.prId}?tab=results&rch=${params.channel}`}><ChartLine size={14} className="mr-1 inline align-[-2px]" aria-hidden />See what #{top.release.prId} did to sales, measured against untouched products →</Link></p>
@@ -221,3 +222,5 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
     </div>
   );
 }
+
+export const metadata = { title: "Bisect" };

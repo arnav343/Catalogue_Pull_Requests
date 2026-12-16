@@ -3,7 +3,7 @@ import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getProduct, type ProductProposal } from "@/lib/queries/catalogue";
-import { AuthorTypeBadge, Badge, Box, CommitLink, FieldName, PageHeader, btn, ProductImage, ProvenanceBadge, ValueView, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, Badge, Box, CommitLink, FieldName, PageHeader, btn, ProductImage, ProvenanceBadge, ValueView, Time } from "@/components/ui";
 import { feedKey, formatValue } from "@/lib/values";
 import { loadChannels } from "@/lib/pr/service";
 import { render } from "@/lib/channels/engine";
@@ -45,7 +45,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
                   </td>
                   <td className="px-3 py-2 font-mono text-[13px] break-words"><Link className="float-right ml-2 font-sans text-xs text-muted hover:text-accent" href={`/catalogue/${product.sku}/history?field=${encodeURIComponent(feedKey(f.attribute_key, f.locale))}`}>history</Link><ValueView field={f.attribute_key} value={f.value} size={40} />{f.unit && f.value !== null ? <span className="text-muted"> {f.unit}</span> : null}</td>
                   <td className="px-3 py-2"><ProvenanceBadge value={f.provenance} /></td>
-                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted"><CommitLink id={f.last_commit_id} /> {f.author}<br />{fmtDate(f.created_at)}</td>
+                  <td className="whitespace-nowrap px-3 py-2 text-xs text-muted"><CommitLink id={f.last_commit_id} /> {f.author}<br /><Time d={f.created_at} /></td>
                 </tr>
               ))}
             </tbody>
@@ -72,7 +72,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
           <ul>
             {history.map((c) => (
               <li key={c.id} className="border-t border-border px-4 py-2 first:border-t-0">
-                <div className="flex items-center gap-2"><CommitLink id={c.id} /><AuthorTypeBadge value={c.author_type} /><span className="text-xs text-muted">{fmtDate(c.created_at)}</span></div>
+                <div className="flex items-center gap-2"><CommitLink id={c.id} /><AuthorTypeBadge value={c.author_type} /><span className="text-xs text-muted"><Time d={c.created_at} /></span></div>
                 <div className="mt-0.5">{c.message}</div>
                 <div className="text-xs text-muted">{c.author} · {c.fields} field{c.fields === 1 ? "" : "s"}</div>
               </li>
@@ -129,4 +129,8 @@ function ProposedProduct({ proposal, outputs }: { proposal: ProductProposal | nu
       </Box>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ sku: string }> }) {
+  return { title: decodeURIComponent((await params).sku) };
 }

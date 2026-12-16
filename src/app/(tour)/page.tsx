@@ -8,7 +8,7 @@ import { loadMetrics } from "@/lib/metrics";
 import { Pitch, type PitchStats } from "./pitch";
 
 export const metadata: Metadata = {
-  title: "Catalogue Pull Requests · GitHub for product data",
+  title: { absolute: "Catalogue Pull Requests · GitHub for product data" },
   description: "A scroll-through tour of Catalogue Pull Requests, with live numbers from this catalogue.",
 };
 

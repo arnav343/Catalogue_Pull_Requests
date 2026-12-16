@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { listPullRequests } from "@/lib/pr/service";
-import { Badge, EmptyState, PageHeader, fmtDate, btn } from "@/components/ui";
+import { Badge, EmptyState, PageHeader, btn, Time } from "@/components/ui";
 import { GitPullRequest } from "lucide-react";
 import { KindBadge, StatusBadge } from "./badges";
 
@@ -38,7 +38,7 @@ export default async function PullRequestsPage({ searchParams }: { searchParams:
             <div className="min-w-0 flex-1">
               <Link href={`/pull-requests/${r.id}`} className="font-semibold hover:text-accent">{r.title}</Link>
               <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-                #{r.id} by {r.created_by} · {fmtDate(r.created_at)} <KindBadge kind={r.kind} />
+                #{r.id} by {r.created_by} · <Time d={r.created_at} /> <KindBadge kind={r.kind} />
                 {r.conflicts > 0 && <Badge tone="attention">{r.conflicts} conflicts</Badge>}
                 {r.impact_summary && r.impact_summary.newErrors > 0 && <Badge tone="danger">{r.impact_summary.newErrors} new errors</Badge>}
                 {r.impact_summary && r.impact_summary.excludedChanges > 0 && <Badge>{r.impact_summary.excludedChanges} changes left out</Badge>}
@@ -51,3 +51,5 @@ export default async function PullRequestsPage({ searchParams }: { searchParams:
     </div>
   );
 }
+
+export const metadata = { title: "Pull requests" };

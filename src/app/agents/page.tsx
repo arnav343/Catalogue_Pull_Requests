@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Bot } from "lucide-react";
 import { connection } from "next/server";
 import { listAgentRuns } from "@/lib/agents/fixitService";
-import { Badge, EmptyState, PageHeader, btn, fmtDate } from "@/components/ui";
+import { Badge, EmptyState, PageHeader, btn, Time } from "@/components/ui";
 import { RunStatus } from "./status";
 
 export default async function AgentsPage() {
@@ -24,7 +24,7 @@ export default async function AgentsPage() {
               </div>
               <div className="shrink-0 text-right text-xs text-muted">
                 <RunStatus status={r.status} prId={r.prId} /><br />
-                <span className="mt-1 inline-block">{r.mode === "llm" ? <Badge tone="accent">AI · {r.model}</Badge> : <Badge>offline</Badge>} · {fmtDate(r.createdAt)}</span>
+                <span className="mt-1 inline-block">{r.mode === "llm" ? <Badge tone="accent">AI · {r.model}</Badge> : <Badge>offline</Badge>} · <Time d={r.createdAt} /></span>
               </div>
             </Link>
           ))}
@@ -33,3 +33,5 @@ export default async function AgentsPage() {
     </div>
   );
 }
+
+export const metadata = { title: "Agents" };

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { Crosshair, Download, TriangleAlert } from "lucide-react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -35,7 +36,7 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
         actions={<a href={`/channels/${key}/contract/odcs?v=${c.version}`} className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover"><Download size={14} className="mr-1 inline align-[-2px]" aria-hidden />ODCS JSON</a>}
       />
       <p className="-mt-2 mb-4 text-sm"><Link href={`/channels/${key}/contract`} className="text-accent hover:underline">← {channel.name} contract</Link></p>
-      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
 
       <div className={`mb-4 rounded-md border px-4 py-3 ${affected.length ? "border-danger-border bg-del-bg" : "border-success-border bg-add-bg"}`}>
         {proposal ? (
@@ -59,8 +60,8 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
           {c.status === "proposed" && (
             <form action={decideAction} className="flex gap-2">
               <input type="hidden" name="channel" value={key} /><input type="hidden" name="version" value={c.version} />
-              {!stale && <button name="decision" value="accept" className="rounded-md bg-primary px-3 py-1 font-medium text-white hover:bg-primary-hover">Accept: the channel applies this now</button>}
-              <button name="decision" value="reject" className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle">Reject proposal</button>
+              {!stale && <SubmitButton name="decision" value="accept" className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1 font-medium text-white hover:bg-primary-hover">Accept: the channel applies this now</SubmitButton>}
+              <SubmitButton name="decision" value="reject" className="inline-flex items-center gap-1.5 rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle">Reject proposal</SubmitButton>
             </form>
           )}
           {c.status === "active" && fixRule >= 0 && view.stillFailing > 0 && (
@@ -109,4 +110,8 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
       </div>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ key: string; version: string }> }) {
+  return { title: `Contract v${(await params).version} · ${(await params).key}` };
 }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { loadMetrics } from "@/lib/metrics";
-import { Badge, Box, PageHeader, Stat, StatGrid, fmtDate } from "@/components/ui";
+import { Badge, Box, PageHeader, Stat, StatGrid, Time } from "@/components/ui";
 
 export default async function MetricsPage() {
   await connection();
@@ -24,7 +24,7 @@ export default async function MetricsPage() {
             <table className="w-full"><tbody>{e.worst.map((r) => (
               <tr key={r.id} className="border-t border-border first:border-t-0">
                 <td className="px-3 py-2"><Link className="link font-mono" href={`/pull-requests/${r.id}`}>#{r.id}</Link></td>
-                <td className="px-3 py-2">{r.title}<div className="text-xs text-muted">{fmtDate(r.merged_at)}{r.seeded ? " · seeded history" : ""}</div></td>
+                <td className="px-3 py-2">{r.title}<div className="text-xs text-muted"><Time d={r.merged_at} />{r.seeded ? " · seeded history" : ""}</div></td>
                 <td className="px-3 py-2 text-right"><Badge tone="danger">+{r.impact_summary?.newErrors} errors</Badge> {r.impact_summary?.listingsRejected ? <Badge tone="danger">{r.impact_summary.listingsRejected} rejected</Badge> : null}</td>
               </tr>
             ))}</tbody></table>
@@ -77,3 +77,5 @@ export default async function MetricsPage() {
     </div>
   );
 }
+
+export const metadata = { title: "Metrics" };

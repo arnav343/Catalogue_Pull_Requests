@@ -3,6 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CircleAlert, CircleCheck, CircleX, FileText, ImageOff, Info, Languages, Megaphone, ShoppingCart, Store, TriangleAlert, Radio, type LucideIcon } from "lucide-react";
 import { fieldName, formatValue } from "@/lib/values";
+import { FlashCleaner, When } from "./ClientBits";
 
 export function PageHeader({ title, subtitle, actions }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
@@ -77,13 +78,14 @@ const NOTICE = {
 } as const;
 
 /** One-line banner for results of an action (notice / error query params) and page-level warnings. */
-export function Notice({ tone = "info", children, className = "" }: { tone?: keyof typeof NOTICE; children: ReactNode; className?: string }) {
+export function Notice({ tone = "info", children, className = "", flash }: { tone?: keyof typeof NOTICE; children: ReactNode; className?: string; flash?: boolean }) {
   const n = NOTICE[tone];
   const Icon = n.icon;
   return (
     <div role={tone === "danger" ? "alert" : "status"} className={`flex items-start gap-2 rounded-md border px-3 py-2 ${n.cls} ${className}`}>
       <Icon size={16} className={`mt-0.5 shrink-0 ${n.iconCls}`} aria-hidden />
       <div className="min-w-0">{children}</div>
+      {flash && <FlashCleaner />}
     </div>
   );
 }
@@ -127,11 +129,41 @@ export function StatGrid({ children, cols = "sm:grid-cols-2 lg:grid-cols-4" }: {
   return <div className={`grid gap-px overflow-hidden rounded-lg border border-border bg-border shadow-card ${cols}`}>{children}</div>;
 }
 
-export function LoadingRows({ label = "Loading…" }: { label?: string }) {
+const Bone = ({ className = "" }: { className?: string }) => <div className={`rounded-md bg-hover ${className}`} />;
+
+/** Page-shaped placeholder while a page loads: title, subtitle, then a table-like card. */
+export function LoadingRows({ label = "Loading…", rows = 8 }: { label?: string; rows?: number }) {
   return (
-    <div className="animate-pulse space-y-2" aria-busy="true" aria-label={label}>
-      <div className="h-6 w-64 rounded bg-subtle" />
-      {Array.from({ length: 8 }, (_, i) => <div key={i} className="h-8 rounded bg-subtle" />)}
+    <div className="animate-pulse" aria-busy="true" aria-label={label}>
+      <Bone className="h-7 w-56" />
+      <Bone className="mt-2 h-4 w-96 max-w-full" />
+      <div className="mt-6 overflow-hidden rounded-lg border border-border">
+        <div className="h-9 border-b border-border bg-subtle" />
+        {Array.from({ length: rows }, (_, i) => (
+          <div key={i} className="flex items-center gap-4 border-t border-border px-4 py-3 first:border-t-0">
+            <Bone className="h-4 w-20" /><Bone className="h-4 flex-1" /><Bone className="h-4 w-24" /><Bone className="h-4 w-16" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Placeholder shaped like a pull request: title, panels on the left, review box on the right. */
+export function LoadingPr() {
+  return (
+    <div className="animate-pulse" aria-busy="true" aria-label="Loading pull request…">
+      <Bone className="h-4 w-32" />
+      <Bone className="mt-3 h-7 w-[28rem] max-w-full" />
+      <Bone className="mt-3 h-4 w-72" />
+      <div className="mt-6 grid gap-4 xl:grid-cols-[1fr_320px]">
+        <div className="space-y-4">
+          <Bone className="h-28" />
+          <div className="grid gap-px overflow-hidden rounded-lg border border-border bg-border sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-24 bg-canvas p-3"><Bone className="h-4 w-28" /><Bone className="mt-3 h-4 w-16" /></div>)}</div>
+          <Bone className="h-24" />
+        </div>
+        <Bone className="h-56" />
+      </div>
     </div>
   );
 }
@@ -144,6 +176,13 @@ export function fmtDate(d: Date | string | null): string {
   if (!d) return "—";
   const date = typeof d === "string" ? new Date(d) : d;
   return date.toISOString().slice(0, 16).replace("T", " ");
+}
+
+/** A date as "3 hours ago" (exact UTC time on hover). Use fmtDate where the text goes into a string. */
+export function Time({ d }: { d: Date | string | null }) {
+  if (!d) return <>—</>;
+  const date = typeof d === "string" ? new Date(d) : d;
+  return <When iso={date.toISOString()} exact={fmtDate(date)} />;
 }
 
 /* ---------- domain pieces ---------- */

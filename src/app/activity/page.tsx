@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { listCommits } from "@/lib/queries/catalogue";
-import { AuthorTypeBadge, Badge, CommitLink, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, Badge, CommitLink, EmptyState, PageHeader, fmtDate, Time } from "@/components/ui";
 import { History } from "lucide-react";
 
 export default async function ActivityPage() {
@@ -17,7 +17,7 @@ export default async function ActivityPage() {
               <div className="min-w-0 flex-1">
                 <div className="font-medium">{c.message}</div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
-                  <AuthorTypeBadge value={c.author_type} />{c.author} · {fmtDate(c.created_at)}
+                  <AuthorTypeBadge value={c.author_type} />{c.author} · <Time d={c.created_at} />
                   {c.source_ref && <span className="font-mono">{c.source_ref}</span>}
                 </div>
               </div>
@@ -32,3 +32,5 @@ export default async function ActivityPage() {
     </div>
   );
 }
+
+export const metadata = { title: "Activity" };

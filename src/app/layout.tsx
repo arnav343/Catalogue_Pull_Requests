@@ -8,7 +8,7 @@ import { UserSwitcher } from "@/components/UserSwitcher";
 import { CommandPalette } from "@/components/CommandPalette";
 
 export const metadata: Metadata = {
-  title: "Catalogue Pull Requests",
+  title: { default: "Catalogue Pull Requests", template: "%s · Catalogue PRs" },
   description: "GitHub for product data: review, merge and trace every catalogue change.",
 };
 

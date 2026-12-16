@@ -51,3 +51,5 @@ export default async function ChannelsPage() {
     </div>
   );
 }
+
+export const metadata = { title: "Channels" };

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { SubmitButton } from "@/components/SubmitButton";
 import { connection } from "next/server";
 import { listCategories } from "@/lib/queries/catalogue";
 import { loadAttributes } from "@/lib/pr/service";
@@ -16,7 +17,7 @@ const KINDS = [
 
 const input = "rounded-md border border-border px-3 py-1.5";
 const label = "flex flex-col gap-1 font-medium";
-const submit = "self-start rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover";
+const submit = "inline-flex items-center gap-1.5 self-start rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover";
 
 export default async function NewPrPage({ searchParams }: { searchParams: SP }) {
   await connection();
@@ -37,7 +38,7 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
             className={`-mb-px rounded-t-md border px-3 py-1.5 ${k.key === kind ? "border-border border-b-canvas bg-canvas font-semibold" : "border-transparent text-muted hover:text-fg"}`}>{k.label}</Link>
         ))}
       </div>
-      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
 
       <Box>
         <div className="p-4">
@@ -48,7 +49,7 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
               <label className={label}>…or paste CSV
                 <textarea name="csv" rows={6} className={`${input} font-mono text-[13px]`} placeholder={"sku,net_price,name@en\nKUG-1001,3.49,Novaro ballpoint pen M, blue, 10 pcs"} />
               </label>
-              <button className={submit}>Create pull request</button>
+              <SubmitButton className={submit} pendingLabel="Computing impact…">Create pull request</SubmitButton>
             </form>
           )}
           {kind === "price_rule" && (
@@ -70,7 +71,7 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
                 </label>
                 <label className={label}>Amount<input name="amount" className={`${input} w-28`} placeholder="-12" required /></label>
               </div>
-              <button className={submit}>Create pull request</button>
+              <SubmitButton className={submit} pendingLabel="Computing impact…">Create pull request</SubmitButton>
             </form>
           )}
           {kind === "category_change" && (
@@ -82,14 +83,14 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
                 </select>
               </label>
               <label className={label}>to (new category path)<input name="to" className={input} placeholder="Office > Paper > Printer Paper" required /></label>
-              <button className={submit}>Create pull request</button>
+              <SubmitButton className={submit} pendingLabel="Computing impact…">Create pull request</SubmitButton>
             </form>
           )}
           {kind === "manual_edit" && (
             <form action={openProductEdit} className="flex flex-col gap-3">
               <p className="text-muted">Fix one product: its title, weight, description or any other field. You&apos;ll get a form with every field, prefilled from main.</p>
               <label className={label}>SKU<input name="sku" className={`${input} w-48 font-mono`} placeholder="BRU-1001" required /></label>
-              <button className={submit}>Open edit form</button>
+              <SubmitButton className={submit} pendingLabel="Opening…">Open edit form</SubmitButton>
             </form>
           )}
           {kind === "value_rename" && (
@@ -103,7 +104,7 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
                 <label className={label}>Rename value<input name="from" className={input} placeholder="Black" required /></label>
                 <label className={label}>to<input name="to" className={input} placeholder="black" required /></label>
               </div>
-              <button className={submit}>Create pull request</button>
+              <SubmitButton className={submit} pendingLabel="Computing impact…">Create pull request</SubmitButton>
             </form>
           )}
         </div>
@@ -111,3 +112,5 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
     </div>
   );
 }
+
+export const metadata = { title: "New pull request" };

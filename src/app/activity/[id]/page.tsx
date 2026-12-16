@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { COMMIT_CHANGES_LIMIT, getCommit } from "@/lib/queries/catalogue";
-import { AuthorTypeBadge, Badge, Box, CommitLink, PageHeader, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, Badge, Box, CommitLink, PageHeader, Time } from "@/components/ui";
 import { formatValue } from "@/lib/values";
 
 export default async function CommitPage({ params }: { params: Promise<{ id: string }> }) {
@@ -16,10 +16,10 @@ export default async function CommitPage({ params }: { params: Promise<{ id: str
     <div>
       <p className="mb-2 text-muted"><Link href="/activity" className="link">Activity</Link> / commit #{c.id}</p>
       <PageHeader title={c.message}
-        subtitle={<span className="flex flex-wrap items-center gap-2"><AuthorTypeBadge value={c.author_type} />{c.author} committed {fmtDate(c.created_at)}
+        subtitle={<span className="flex flex-wrap items-center gap-2"><AuthorTypeBadge value={c.author_type} />{c.author} committed <Time d={c.created_at} />
           {c.parent_id && <>· parent <CommitLink id={c.parent_id} /></>}
           {c.source_ref && <span className="font-mono text-xs">{c.source_ref}</span>}
-          {c.published_at ? <Badge tone="success">published {fmtDate(c.published_at)}</Badge> : <Badge>unpublished</Badge>}
+          {c.published_at ? <Badge tone="success">published <Time d={c.published_at} /></Badge> : <Badge>unpublished</Badge>}
           {c.pr_id && <Badge tone="accent">PR #{c.pr_id}</Badge>}</span>} />
 
       <Box title={`${c.changes} changes in ${c.products} products${c.changes > COMMIT_CHANGES_LIMIT ? ` (showing the first ${COMMIT_CHANGES_LIMIT})` : ""}`}>
@@ -41,4 +41,8 @@ export default async function CommitPage({ params }: { params: Promise<{ id: str
       </Box>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  return { title: `Commit #${(await params).id}` };
 }

@@ -28,7 +28,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
         actions={<a href={`/channels/${key}/contract/odcs`} className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover"><Download size={14} className="mr-1 inline align-[-2px]" aria-hidden />ODCS v3.2 JSON</a>}
       />
       <p className="-mt-2 mb-4 text-sm"><Link href="/channels" className="text-accent hover:underline">← All channels</Link></p>
-      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
       <div className="space-y-4">
         <Box title="Versions">
           <table className="w-full text-[13px]">
@@ -90,4 +90,8 @@ export default async function ContractPage({ params, searchParams }: { params: P
       </div>
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ key: string }> }) {
+  return { title: `Contract · ${(await params).key}` };
 }
