@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { CircleCheck, CircleX, Sparkles } from "lucide-react";
 import { connection } from "next/server";
 import { learnedFixesOverview, type RuleView } from "@/lib/learn/service";
 import type { NotLearned } from "@/lib/learn/fixMiner";
-import { Badge, Box, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { Badge, Box, EmptyState, PageHeader, Stat, StatGrid, fmtDate, Notice } from "@/components/ui";
 import { formatValue } from "@/lib/values";
 import { applyRuleAction, decideRuleAction } from "./actions";
 
@@ -26,32 +27,33 @@ export default async function LearnedFixesPage({ searchParams }: { searchParams:
   return (
     <div className="space-y-4">
       <PageHeader title={<span>Learned fixes <Badge tone="accent">Fix Replay</Badge></span>}
-        subtitle="Your team fixes the same supplier mistakes by hand, again and again. These patterns were learned from merged pull requests. Turn one on and new supplier feeds arrive already fixed; apply it to existing products with one pull request. Nothing changes without review." />
-      {notice && <div className="rounded-md border border-[#54aeff66] bg-[#ddf4ff] px-4 py-2">{notice}</div>}
-      {error && <div className="rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+        subtitle="Patterns learned from the fixes your team keeps making by hand. Turn one on and new supplier feeds arrive already fixed. Nothing changes without review." />
+      {notice && <Notice tone="success">{notice}</Notice>}
+      {error && <Notice tone="danger">{error}</Notice>}
 
-      <div className="grid gap-px overflow-hidden rounded-md border border-border bg-border sm:grid-cols-2 lg:grid-cols-4">
+      <StatGrid>
         {[
           ["Fixes by your team on supplier data", String(fixes), "changes a person made to a value a supplier or an import wrote"],
           ["Patterns learned", String(shown.length), "the same fix on at least 3 products"],
           ["Turned on", String(active), "proposed on every new supplier feed"],
           ["Supplier values still unfixed", String(waiting), "existing products these patterns would fix today"],
         ].map(([k, v, hint]) => (
-          <div key={k} className="bg-canvas p-3"><div className="text-xs text-muted">{k}</div><div className="text-xl font-semibold">{v}</div><div className="text-xs text-muted">{hint}</div></div>
+          <Stat key={k} label={k} value={v} hint={hint} />
         ))}
-      </div>
+      </StatGrid>
 
-      <Box title="How it works">
-        <ol className="grid gap-px bg-border sm:grid-cols-3">
+      <details className="group overflow-hidden rounded-lg border border-border bg-canvas shadow-card">
+        <summary className="cursor-pointer list-none px-4 py-2 font-semibold hover:bg-subtle [&::-webkit-details-marker]:hidden">How it works <span className="font-normal text-muted">· learn, check, replay</span></summary>
+        <ol className="grid gap-px border-t border-border bg-border sm:grid-cols-3">
           {[
             ["1 · Learn", "Every change a person made to a supplier's value is a fix. When the same edit was made to 3 or more products of one supplier, it becomes a pattern. Numbers (prices, weights, rates) are product facts and are never generalised."],
             ["2 · Check", "Each pattern is run through every channel's rules before you turn it on, exactly like a pull request. Fixes from changes that were reverted, broke listings or caused a sales drop are never learned."],
             ["3 · Replay", "A pattern you turn on fixes incoming values in every new feed pull request (shown as a learned fix you can undo), and can fix existing products in one pull request. It only changes values a supplier or an import wrote, never one a person set. New SKUs arrive without a category, so only a pattern turned on for the whole supplier fixes them."],
           ].map(([t, d]) => <li key={t} className="bg-canvas p-3"><div className="font-semibold">{t}</div><p className="mt-1 text-muted">{d}</p></li>)}
         </ol>
-      </Box>
+      </details>
 
-      {shown.length === 0 ? <EmptyState title="No patterns yet">When your team fixes the same supplier value on 3 or more products, the pattern shows up here.</EmptyState> : (
+      {shown.length === 0 ? <EmptyState icon={Sparkles} title="No patterns yet">When your team fixes the same supplier value on 3 or more products, the pattern shows up here.</EmptyState> : (
         <div className="space-y-3">{shown.map((r) => <RuleCard key={r.key} r={r} />)}</div>
       )}
 
@@ -93,7 +95,7 @@ function DiffText({ before, after }: { before: unknown; after: unknown }) {
 const BTN = "whitespace-nowrap rounded-md border px-2.5 py-1 text-xs font-medium";
 
 function Decide({ r, decision, scope, label, tone = "plain", title }: { r: RuleView; decision: "activate" | "dismiss" | "reset"; scope?: "categories" | "supplier"; label: string; tone?: "primary" | "plain" | "danger"; title?: string }) {
-  const cls = tone === "primary" ? "border-[#1a7f37] bg-[#1f883d] text-white hover:bg-[#1a7f37]" : tone === "danger" ? "border-border bg-subtle text-danger hover:bg-del-bg" : "border-border bg-subtle hover:bg-[#eaeef2]";
+  const cls = tone === "primary" ? "border-primary bg-primary text-white hover:bg-primary-hover" : tone === "danger" ? "border-border bg-subtle text-danger hover:bg-del-bg" : "border-border bg-subtle hover:bg-hover";
   return (
     <form action={decideRuleAction}>
       <input type="hidden" name="key" value={r.key} /><input type="hidden" name="decision" value={decision} />
@@ -107,9 +109,9 @@ function Decide({ r, decision, scope, label, tone = "plain", title }: { r: RuleV
 function RuleCard({ r }: { r: RuleView }) {
   const cats = r.evidenceCategories.length;
   const scopeText = r.scope === null ? `all supplier ${r.supplier} products` : plural(r.scope.length, "category", "categories");
-  const statusBadge = r.status === "active" ? <Badge tone="success">● on</Badge> : r.status === "dismissed" ? <Badge>dismissed</Badge> : <Badge tone="accent">suggested</Badge>;
+  const statusBadge = r.status === "active" ? <Badge tone="success">on</Badge> : r.status === "dismissed" ? <Badge>dismissed</Badge> : <Badge tone="accent">suggested</Badge>;
   return (
-    <section id={r.id ? `rule-${r.id}` : undefined} className={`overflow-hidden rounded-md border ${r.status === "active" ? "border-[#4ac26b]" : "border-border"}`}>
+    <section id={r.id ? `rule-${r.id}` : undefined} className={`overflow-hidden rounded-md border ${r.status === "active" ? "border-success" : "border-border"}`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-border bg-subtle px-4 py-2">
         {statusBadge}
         <span className="font-semibold">{r.fieldLabel}</span><span>· {r.description}</span>
@@ -145,10 +147,10 @@ function RuleCard({ r }: { r: RuleView }) {
           <div>
             <div className="text-xs font-semibold text-muted uppercase">Channel check {r.status === "active" ? `(${scopeText})` : `(${plural(cats, "category", "categories")})`}</div>
             {r.check.products === 0 ? <p className="mt-1 text-muted">Nothing to fix in existing products.</p>
-              : r.check.problems.length === 0 ? <p className="mt-1 text-success">✓ {plural(r.check.products, "product")} fixed, no new errors on any channel</p>
+              : r.check.problems.length === 0 ? <p className="mt-1 text-success"><CircleCheck size={14} className="mr-1 inline align-[-2px]" aria-hidden />{plural(r.check.products, "product")} fixed, no new errors on any channel</p>
               : (
                 <div className="mt-1 text-danger">
-                  ✕ {r.check.listingsRejected ? `${plural(r.check.listingsRejected, "listing")} would be rejected` : `${plural(r.check.newErrors, "new channel error")}`}
+                  <CircleX size={14} className="mr-1 inline align-[-2px]" aria-hidden />{r.check.listingsRejected ? `${plural(r.check.listingsRejected, "listing")} would be rejected` : `${plural(r.check.newErrors, "new channel error")}`}
                   <ul className="list-disc pl-5 text-xs">{r.check.problems.slice(0, 4).map((p) => <li key={p}>{p}</li>)}</ul>
                 </div>
               )}
@@ -165,10 +167,10 @@ function RuleCard({ r }: { r: RuleView }) {
           <Decide r={r} decision="dismiss" tone="danger" label="Dismiss" title="Not a rule: do not suggest it again" />
         </>}
         {r.status === "active" && <>
-          {r.openPrId ? <Link href={`/pull-requests/${r.openPrId}`} className={`${BTN} border-border bg-subtle hover:bg-[#eaeef2]`}>View PR #{r.openPrId} →</Link>
+          {r.openPrId ? <Link href={`/pull-requests/${r.openPrId}`} className={`${BTN} border-border bg-subtle hover:bg-hover`}>View PR #{r.openPrId} →</Link>
             : r.check.products > 0 && r.id && (
               <form action={applyRuleAction}><input type="hidden" name="ruleId" value={r.id} />
-                <button className={`${BTN} border-[#1a7f37] bg-[#1f883d] text-white hover:bg-[#1a7f37]`}>Apply to {plural(r.check.products, "existing product")} → pull request</button>
+                <button className={`${BTN} border-primary bg-primary text-white hover:bg-primary-hover`}>Apply to {plural(r.check.products, "existing product")} → pull request</button>
               </form>
             )}
           <Decide r={r} decision="reset" label="Turn off" />

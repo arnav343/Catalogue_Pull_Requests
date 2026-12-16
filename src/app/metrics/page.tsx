@@ -1,17 +1,7 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { loadMetrics } from "@/lib/metrics";
-import { Badge, Box, PageHeader, fmtDate } from "@/components/ui";
-
-function Stat({ label, value, sub, tone }: { label: string; value: string | number; sub?: string; tone?: "danger" | "success" }) {
-  return (
-    <div className="rounded-md border border-border p-4">
-      <div className="text-xs text-muted">{label}</div>
-      <div className={`text-2xl font-semibold ${tone === "danger" ? "text-danger" : tone === "success" ? "text-success" : ""}`}>{value}</div>
-      {sub && <div className="text-xs text-muted">{sub}</div>}
-    </div>
-  );
-}
+import { Badge, Box, PageHeader, Stat, StatGrid, fmtDate } from "@/components/ui";
 
 export default async function MetricsPage() {
   await connection();
@@ -21,12 +11,12 @@ export default async function MetricsPage() {
   return (
     <div>
       <PageHeader title="Metrics" subtitle="The four success metrics, computed from releases, pull requests and bisect runs." />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="1 · Channel errors introduced by releases" value={e.newErrors} sub={`${e.listingsRejected} listings rejected · ${e.facetsEmptied} filters emptied · ${e.releases} releases`} tone={e.newErrors ? "danger" : "success"} />
-        <Stat label="2 · Manual fixes overwritten by imports" value={mo.total} sub={mo.supplierMerges.length ? `${mo.supplierMerges.length} supplier merges through Catalogue Pull Requests` : "no supplier merge through the app yet"} tone={mo.total ? "danger" : "success"} />
-        <Stat label="3 · Time to find the cause" value={t.runs ? `${t.medianMs} ms` : "—"} sub={t.runs ? `median of ${t.runs} bisect run${t.runs === 1 ? "" : "s"} · ${t.avgSteps.toFixed(1)} steps for ${t.avgCandidates.toFixed(1)} releases` : "no bisect run yet"} />
-        <Stat label="4 · Bad changes caught before publishing" value={c.count} sub={`${c.rejectedBreaking.length} rejected · ${c.partial.length} merged without breaking products · ${c.conflictsKept.length} supplier merges kept our fixes`} tone={c.count ? "success" : undefined} />
-      </div>
+      <StatGrid cols="sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="1 · Channel errors introduced by releases" value={e.newErrors} hint={`${e.listingsRejected} listings rejected · ${e.facetsEmptied} filters emptied · ${e.releases} releases`} tone={e.newErrors ? "danger" : "success"} />
+        <Stat label="2 · Manual fixes overwritten by imports" value={mo.total} hint={mo.supplierMerges.length ? `${mo.supplierMerges.length} supplier merges through Catalogue Pull Requests` : "no supplier merge through the app yet"} tone={mo.total ? "danger" : "success"} />
+        <Stat label="3 · Time to find the cause" value={t.runs ? `${t.medianMs} ms` : <span className="text-base font-medium text-faint">Not measured yet</span>} hint={t.runs ? `median of ${t.runs} bisect run${t.runs === 1 ? "" : "s"} · ${t.avgSteps.toFixed(1)} steps for ${t.avgCandidates.toFixed(1)} releases` : <><Link className="link" href="/bisect">Run bisect</Link> to measure it</>} />
+        <Stat label="4 · Bad changes caught before publishing" value={c.count} hint={`${c.rejectedBreaking.length} rejected · ${c.partial.length} merged without breaking products · ${c.conflictsKept.length} supplier merges kept our fixes`} tone={c.count ? "success" : undefined} />
+      </StatGrid>
 
       <div className="mt-6 grid gap-4 xl:grid-cols-2">
         <Box title="1 · Releases that introduced channel errors">

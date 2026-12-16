@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { evaluate } from "@/lib/channels/engine";
 import Link from "next/link";
+import { ScrollText } from "lucide-react";
 import { activeVersions } from "@/lib/contractService";
 import { loadCatalogue, loadChannels } from "@/lib/pr/service";
 import { Badge, Box, PageHeader } from "@/components/ui";
@@ -14,14 +15,14 @@ export default async function ChannelsPage() {
 
   return (
     <div>
-      <PageHeader title="Channels" subtitle="How product fields map to each sales channel, the rules each channel enforces, and how the current main branch scores. 🤖 Fix with agent lets an AI agent propose a fix as a pull request." />
+      <PageHeader title="Channels" subtitle="How product fields map to each sales channel, the rules each channel enforces, and how the current main branch scores. Fix with agent lets an AI agent propose a fix as a pull request." />
       <div className="space-y-4">
         {channels.map((c) => {
           const { issues } = evaluate(c, products);
           const v = versions.get(c.key);
           return (
             <Box key={c.key} title={<span className="flex items-center gap-2">{c.name} <code className="text-xs font-normal text-muted">{c.key}</code>
-              {v && <Link href={`/channels/${c.key}/contract`} className="ml-auto text-sm font-normal text-accent hover:underline">📜 Contract v{v.version}{v.proposed ? ` · ${v.proposed} proposed` : ""} · ODCS</Link>}</span>}>
+              {v && <Link href={`/channels/${c.key}/contract`} className="ml-auto text-sm font-normal text-accent hover:underline"><ScrollText size={14} className="mr-1 inline align-[-2px]" aria-hidden />Contract v{v.version}{v.proposed ? ` · ${v.proposed} proposed` : ""} · ODCS</Link>}</span>}>
               <div className="grid gap-px bg-border lg:grid-cols-2">
                 <div className="bg-canvas p-3">
                   <div className="mb-1 text-xs font-semibold uppercase text-muted">Mappings</div>

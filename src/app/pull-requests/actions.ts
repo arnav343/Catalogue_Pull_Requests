@@ -25,7 +25,7 @@ async function create(kind: Parameters<typeof createPullRequest>[0]["kind"], tit
     throw e;
   }
   revalidatePath("/", "layout");
-  redirect(`/pull-requests/${id}`);
+  redirect(`/pull-requests/${id}?notice=${encodeURIComponent("Pull request opened. Nothing is published until it is merged.")}`);
 }
 
 export async function createPriceRulePr(form: FormData) {
@@ -115,7 +115,8 @@ export async function mergePr(form: FormData) {
     throw e;
   }
   revalidatePath("/", "layout");
-  redirect(`/pull-requests/${id}`);
+  const done = excludeBreaking ? "Merged. The breaking products were left out and keep their current values." : "Merged into main as one commit and one release.";
+  redirect(`/pull-requests/${id}?notice=${encodeURIComponent(done)}`);
 }
 
 /** Where a review action returns to: the PR page it came from (with its filters), never another site. */
@@ -164,7 +165,7 @@ export async function revertPr(form: FormData) {
     throw e;
   }
   revalidatePath("/", "layout");
-  redirect(`/pull-requests/${res.id}${res.existing ? `?notice=${encodeURIComponent(`A revert of #${id} is already open: this one.`)}` : ""}`);
+  redirect(`/pull-requests/${res.id}?notice=${encodeURIComponent(res.existing ? `A revert of #${id} is already open: this one.` : `Revert of #${id} opened. Check its impact, then merge it.`)}`);
 }
 
 export async function rejectPr(form: FormData) {
@@ -176,7 +177,7 @@ export async function rejectPr(form: FormData) {
     throw e;
   }
   revalidatePath("/", "layout");
-  redirect(`/pull-requests/${id}`);
+  redirect(`/pull-requests/${id}?notice=${encodeURIComponent("Rejected. Nothing on main changed.")}`);
 }
 
 // ---- supplier merge conflicts (M2) ----
@@ -239,7 +240,7 @@ export async function createFeedPr(form: FormData) {
     throw e;
   }
   revalidatePath("/", "layout");
-  redirect(`/pull-requests/${id}`);
+  redirect(`/pull-requests/${id}?notice=${encodeURIComponent("Pull request opened. Nothing is published until it is merged.")}`);
 }
 
 // ---- Merge copilot: suggestions are stored on the conflict rows; a person accepts them ----

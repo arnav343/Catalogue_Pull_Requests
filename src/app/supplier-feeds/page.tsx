@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { CircleCheck, CircleX } from "lucide-react";
 import { connection } from "next/server";
 import { listFeeds, previewFeedMerge } from "@/lib/merge/service";
 import { naiveOverwrites } from "@/lib/merge/threeWay";
-import { Badge, Box, PageHeader, fmtDate } from "@/components/ui";
+import { Badge, Box, PageHeader, fmtDate, Notice } from "@/components/ui";
 import { formatValue } from "@/lib/values";
 import { createFeedPr } from "../pull-requests/actions";
 
@@ -22,7 +23,7 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
   return (
     <div>
       <PageHeader title="Supplier feeds" subtitle="New feed versions are merged three ways: previous feed (base), new feed (theirs) and main (ours). Manual fixes are never overwritten silently." />
-      {error && <div className="mb-4 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
       <div className="space-y-4">
         {["A", "B", "C"].filter((sup) => feeds.some((f) => f.supplier === sup)).map((sup) => (
           <Box key={sup} title={`Supplier ${sup}`}>
@@ -39,11 +40,11 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                         <Badge tone="accent">{m.stats.updates} clean updates</Badge>
                         <Badge tone={m.stats.conflicts ? "attention" : "success"}>{m.stats.conflicts} conflicts</Badge>
                         <Badge>{m.stats.keptOurs} unchanged by supplier</Badge>
-                        {m.stats.caughtUp > 0 && <Badge tone="success">✓ supplier caught up with {m.stats.caughtUp} of your fixes</Badge>}
+                        {m.stats.caughtUp > 0 && <Badge tone="success"><CircleCheck size={11} aria-hidden />supplier caught up with {m.stats.caughtUp} of your fixes</Badge>}
                         {m.additions.length > 0 && <Badge tone="accent">{m.additions.length} new SKUs</Badge>}
                         {m.missing.length > 0 && <Badge tone="danger">{m.missing.length} SKUs missing (flag only, never deleted): {m.missing.join(", ")}</Badge>}
-                        <Badge tone="danger">✕ a plain import would overwrite {naiveOverwrites(m)} manual fixes</Badge>
-                        <Badge tone="success">✓ three-way merge overwrites 0</Badge>
+                        <Badge tone="danger"><CircleX size={11} aria-hidden />a plain import would overwrite {naiveOverwrites(m)} manual fixes</Badge>
+                        <Badge tone="success"><CircleCheck size={11} aria-hidden />three-way merge overwrites 0</Badge>
                       </div>
                     )}
                     {m && m.caughtUp.length > 0 && (
@@ -60,7 +61,7 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                     {f.pr_id ? <Link className="link" href={`/pull-requests/${f.pr_id}`}>PR #{f.pr_id} ({f.pr_status})</Link>
                       : m ? (
                         <form action={createFeedPr}><input type="hidden" name="feedId" value={f.id} />
-                          <button className="rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37]">Open merge pull request</button>
+                          <button className="rounded-md bg-primary px-3 py-1.5 font-medium text-white hover:bg-primary-hover">Open merge pull request</button>
                         </form>
                       ) : <Badge tone="success">imported</Badge>}
                   </div>

@@ -43,3 +43,16 @@ export function formatValue(v: unknown): string {
   if (Array.isArray(n)) return n.join(", ");
   return String(n);
 }
+
+const ACRONYMS = new Set(["vat", "gtin", "ean", "mpn", "url", "sku", "id", "pdf", "b2b", "eu"]);
+const UNITS: Record<string, string> = { kg: "kg", g: "g", cm: "cm", mm: "mm", ml: "ml", days: "days", years: "years", pct: "%", eur: "€" };
+
+/** A field key for people: "weight_kg" → "Weight (kg)", "name@en" → "Name · EN". Display only; the key itself is unchanged everywhere else. */
+export function fieldName(key: string, locale: string = NO_LOCALE): string {
+  const { attributeKey, locale: loc } = key.includes("@") ? parseFeedKey(key) : { attributeKey: key, locale };
+  const parts = attributeKey.split("_").filter(Boolean);
+  const unit = parts.length > 1 && UNITS[parts[parts.length - 1]] ? UNITS[parts.pop()!] : "";
+  const words = parts.map((w) => (ACRONYMS.has(w) ? w.toUpperCase() : w)).join(" ");
+  const label = words.charAt(0).toUpperCase() + words.slice(1);
+  return `${label}${unit ? ` (${unit})` : ""}${loc ? ` · ${loc.toUpperCase()}` : ""}`;
+}

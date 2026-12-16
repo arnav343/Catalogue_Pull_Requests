@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { Download } from "lucide-react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { contractOdcs, listContracts } from "@/lib/contractService";
 import { overallDirection } from "@/lib/contracts";
 import { loadChannels } from "@/lib/pr/service";
-import { Badge, Box, PageHeader } from "@/components/ui";
+import { Badge, Box, PageHeader, Notice } from "@/components/ui";
 import { proposeAction } from "../../actions";
 import { DirectionBadge, fmtDay, input, STATUS_TONE } from "./shared";
 
@@ -24,10 +25,10 @@ export default async function ContractPage({ params, searchParams }: { params: P
       <PageHeader
         title={<span>{channel.name} contract {active && <Badge tone="success">v{active.version} active</Badge>}</span>}
         subtitle="The channel's rules as a versioned contract between our catalogue and the channel. When the channel announces a rule change, record it here as a proposal: you see exactly which listings it would reject before it takes effect."
-        actions={<a href={`/channels/${key}/contract/odcs`} className="rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">⬇ ODCS v3.2 JSON</a>}
+        actions={<a href={`/channels/${key}/contract/odcs`} className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover"><Download size={14} className="mr-1 inline align-[-2px]" aria-hidden />ODCS v3.2 JSON</a>}
       />
       <p className="-mt-2 mb-4 text-sm"><Link href="/channels" className="text-accent hover:underline">← All channels</Link></p>
-      {error && <div className="mb-4 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
       <div className="space-y-4">
         <Box title="Versions">
           <table className="w-full text-[13px]">
@@ -67,7 +68,7 @@ export default async function ContractPage({ params, searchParams }: { params: P
                           {r.ruleType === "allowed_values" && <label className="flex flex-col text-xs text-muted">Allowed values (comma-separated)<input name="values" defaultValue={(p.values as string[]).join(", ")} className={`${input} w-72`} /></label>}
                           <label className="flex flex-col text-xs text-muted">Severity<select name="severity" defaultValue={r.severity} className={input}><option value="error">error (rejects listing)</option><option value="warning">warning</option></select></label>
                           <label className="flex flex-col text-xs text-muted">Source (notice, link){!editable && " · only severity can change for this rule"}<input name="source" placeholder="e.g. Seller notice 2026-12-01" className={`${input} w-64`} /></label>
-                          <button className="rounded-md bg-[#1f883d] px-3 py-1 font-medium text-white hover:bg-[#1a7f37]">Preview impact</button>
+                          <button className="rounded-md bg-primary px-3 py-1 font-medium text-white hover:bg-primary-hover">Preview impact</button>
                         </form>
                       </details>
                     </td>

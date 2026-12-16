@@ -2,9 +2,10 @@
 // Single-product edit form. Tracks which fields differ from main and sends only those to the server action,
 // which re-validates everything (src/lib/pr/generators.ts → generateManualEditPr).
 import Link from "next/link";
+import { TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { createManualEditPr } from "@/app/pull-requests/actions";
-import { ProductImage, isImageField } from "@/components/ui";
+import { ProductImage, isImageField, Notice } from "@/components/ui";
 
 export type EditField = {
   key: string;            // feed key, e.g. "weight_kg" or "name@en"
@@ -50,7 +51,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
     const ch = isChanged(f);
     const prs = openPrs[f.key] ?? [];
     return (
-      <tr key={f.key} className={`border-t border-border align-top ${ch ? "bg-[#fff8c5]" : ""}`}>
+      <tr key={f.key} className={`border-t border-border align-top ${ch ? "bg-attention-bg" : ""}`}>
         <td className="w-48 whitespace-nowrap px-3 py-2 font-medium">
           {f.label}{f.unit && <span className="ml-1 text-xs font-normal text-muted">{f.unit}</span>}
         </td>
@@ -81,7 +82,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
           {ch && <div className="mt-1 text-xs text-muted">was: <span className="font-mono">{f.initial || "—"}</span></div>}
           {prs.length > 0 && (
             <div className="mt-1 text-xs text-attention">
-              ⚠ Open {prs.length === 1 ? "pull request" : "pull requests"} {prs.map((id, i) => <span key={id}>{i ? ", " : ""}<Link className="underline" href={`/pull-requests/${id}`}>#{id}</Link></span>)} also {prs.length === 1 ? "changes" : "change"} this field
+              <TriangleAlert size={14} className="mr-1 inline align-[-2px] text-attention" aria-hidden />Open {prs.length === 1 ? "pull request" : "pull requests"} {prs.map((id, i) => <span key={id}>{i ? ", " : ""}<Link className="underline" href={`/pull-requests/${id}`}>#{id}</Link></span>)} also {prs.length === 1 ? "changes" : "change"} this field
             </div>
           )}
         </td>
@@ -96,7 +97,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
     <form action={createManualEditPr} className="space-y-4">
       <input type="hidden" name="sku" value={sku} />
       <input type="hidden" name="edits" value={JSON.stringify(edits)} />
-      {error && <div className="rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {error && <Notice tone="danger">{error}</Notice>}
 
       <div className="rounded-md border border-border">
         <div className="flex items-center gap-1 border-b border-border bg-subtle px-3 pt-2">
@@ -106,7 +107,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
             return (
               <button key={l} type="button" onClick={() => setLocale(l)}
                 className={`-mb-px rounded-t-md border px-3 py-1 ${l === locale ? "border-border border-b-canvas bg-canvas font-semibold" : "border-transparent text-muted hover:text-fg"}`}>
-                {l}{n > 0 && <span className="ml-1 rounded-full bg-[#d4a72c] px-1.5 text-xs text-white">{n}</span>}
+                {l}{n > 0 && <span className="ml-1 rounded-full bg-attention-strong px-1.5 text-xs text-white">{n}</span>}
               </button>
             );
           })}
@@ -121,7 +122,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
 
       <div className="sticky bottom-0 space-y-3 rounded-md border border-border bg-canvas p-4 shadow-sm">
         <div className="flex items-center gap-2">
-          <span className={`rounded-full px-2 py-px text-xs font-medium ${changed.length ? "bg-[#fff8c5] text-attention" : "bg-subtle text-muted"}`}>
+          <span className={`rounded-full px-2 py-px text-xs font-medium ${changed.length ? "bg-attention-bg text-attention" : "bg-subtle text-muted"}`}>
             {changed.length} field{changed.length === 1 ? "" : "s"} changed
           </span>
           {changed.length > 0 && <button type="button" onClick={() => setValues(Object.fromEntries(fields.map((f) => [f.key, f.initial])))} className="text-xs text-accent hover:underline">reset all</button>}
@@ -134,7 +135,7 @@ export function EditForm({ sku, fields, openPrs, error }: { sku: string; fields:
         </label>
         <div className="flex items-center gap-3">
           <button disabled={changed.length === 0 || !shownTitle.trim()}
-            className="rounded-md bg-[#1f883d] px-4 py-1.5 font-medium text-white hover:bg-[#1a7f37] disabled:cursor-not-allowed disabled:opacity-50">
+            className="rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover disabled:cursor-not-allowed disabled:opacity-50">
             Create pull request
           </button>
           <Link href={`/catalogue/${encodeURIComponent(sku)}`} className="text-muted hover:text-fg">Cancel</Link>

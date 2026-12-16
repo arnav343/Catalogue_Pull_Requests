@@ -1,6 +1,7 @@
 import { connection } from "next/server";
 import { listCommits } from "@/lib/queries/catalogue";
 import { AuthorTypeBadge, Badge, CommitLink, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { History } from "lucide-react";
 
 export default async function ActivityPage() {
   await connection();
@@ -8,7 +9,7 @@ export default async function ActivityPage() {
   return (
     <div>
       <PageHeader title="Activity" subtitle="Every write to product data is a commit. Newest first." />
-      {commits.length === 0 ? <EmptyState title="No commits yet">Run <code>npm run setup</code> to seed the demo data.</EmptyState> : (
+      {commits.length === 0 ? <EmptyState icon={History} title="No commits yet">Run <code>npm run setup</code> to seed the demo data.</EmptyState> : (
         <div className="overflow-hidden rounded-md border border-border">
           {commits.map((c) => (
             <div key={c.id} className="flex items-start gap-3 border-t border-border px-4 py-2.5 first:border-t-0 hover:bg-subtle">

@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { listPullRequests } from "@/lib/pr/service";
-import { Badge, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { Badge, EmptyState, PageHeader, fmtDate, btn } from "@/components/ui";
+import { GitPullRequest } from "lucide-react";
 import { KindBadge, StatusBadge } from "./badges";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -17,18 +18,19 @@ export default async function PullRequestsPage({ searchParams }: { searchParams:
   return (
     <div>
       <PageHeader title="Pull requests" subtitle="Every bulk change is reviewed here, with a per-channel impact preview, before it is published."
-        actions={<Link href="/pull-requests/new" className="rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37]">New pull request</Link>} />
+        actions={<Link href="/pull-requests/new" className="rounded-md bg-primary px-3 py-1.5 font-medium text-white hover:bg-primary-hover">New pull request</Link>} />
       <div className="overflow-hidden rounded-md border border-border">
         <div className="flex gap-4 border-b border-border bg-subtle px-4 py-2.5">
           {STATUSES.map((st) => (
             <Link key={st} href={`/pull-requests?status=${st}`} className={st === status ? "font-semibold" : "text-muted hover:text-fg"}>
-              {st[0].toUpperCase() + st.slice(1)} <span className="ml-0.5 rounded-full bg-[#eaeef2] px-1.5 text-xs">{st === "all" ? total : counts[st] ?? 0}</span>
+              {st[0].toUpperCase() + st.slice(1)} <span className="ml-0.5 rounded-full bg-hover px-1.5 text-xs">{st === "all" ? total : counts[st] ?? 0}</span>
             </Link>
           ))}
         </div>
         {rows.length === 0 ? (
-          <div className="p-4"><EmptyState title={`No ${status === "all" ? "" : status + " "}pull requests`}>
-            {status === "open" ? <Link href="/pull-requests/new" className="link">Create one from a CSV import, price rule, category remap or value rename</Link> : null}
+          <div className="p-4"><EmptyState icon={GitPullRequest} title={`No ${status === "all" ? "" : status + " "}pull requests`}
+            action={status === "open" ? <Link href="/pull-requests/new" className={btn("primary")}>New pull request</Link> : undefined}>
+            {status === "open" ? "Open one from a CSV import, a price rule, a category remap or a value rename. Supplier feeds open their own." : null}
           </EmptyState></div>
         ) : rows.map((r) => (
           <div key={r.id} className="flex items-start gap-3 border-t border-border px-4 py-2.5 first:border-t-0 hover:bg-subtle">

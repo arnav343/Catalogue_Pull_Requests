@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { CircleCheck } from "lucide-react";
 import { connection } from "next/server";
 import { headers } from "next/headers";
 import { salesStatus } from "@/lib/sales/service";
-import { Badge, Box, PageHeader } from "@/components/ui";
+import { Badge, Box, OptionalBadge, PageHeader, Notice } from "@/components/ui";
 import { uploadSalesCsv } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -31,16 +32,16 @@ export default async function SalesDataPage({ searchParams }: { searchParams: SP
 
   return (
     <div className="space-y-4">
-      <PageHeader title={<span>Daily sales data <Badge tone="accent">optional</Badge></span>}
+      <PageHeader title={<span>Daily sales data <OptionalBadge /></span>}
         subtitle="Everything that prevents damage works on product data and channel rules alone. Daily sales add the money view: revenue at risk, release results and bisect." />
-      {notice && <div className="rounded-md border border-[#54aeff66] bg-[#ddf4ff] px-4 py-2">{notice}</div>}
-      {error && <div className="rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {notice && <Notice tone="success">{notice}</Notice>}
+      {error && <Notice tone="danger">{error}</Notice>}
 
-      <Box title={<span>Status {connected ? <Badge tone="success">● connected</Badge> : <Badge>not connected</Badge>}</span>}>
+      <Box title={<span>Status {connected ? <Badge tone="success">connected</Badge> : <Badge>not connected</Badge>}</span>}>
         {connected ? (
           <div className="grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-4">
             {[["Rows", fmt(st.rows)], ["Days", `${st.days} · ${st.firstDay} to ${st.lastDay}`], ["Products with sales", fmt(st.products)], ["Last day received", st.lastDay ?? "—"]].map(([k, v]) => (
-              <div key={k} className="bg-canvas p-3"><div className="text-xs text-muted">{k}</div><div className="font-semibold">{v}</div></div>
+              <div key={k} className="bg-canvas px-4 py-3"><div className="text-xs font-medium text-muted">{k}</div><div className="tabular mt-0.5 font-semibold">{v}</div></div>
             ))}
           </div>
         ) : <p className="p-4 text-muted">No sales data yet. The core of the app works without it; send daily sales with the API or a CSV below to unlock the features in the next box.</p>}
@@ -64,15 +65,15 @@ export default async function SalesDataPage({ searchParams }: { searchParams: SP
           ))}</tbody>
         </table>
         <div className="flex flex-wrap items-center gap-1 border-t border-border px-4 py-2 text-xs">
-          <span className="text-muted">Works without any sales data:</span>{WORKS_WITHOUT.map((w) => <Badge key={w} tone="success">✓ {w}</Badge>)}
+          <span className="text-muted">Works without any sales data:</span>{WORKS_WITHOUT.map((w) => <Badge key={w} tone="success"><CircleCheck size={11} aria-hidden />{w}</Badge>)}
         </div>
       </Box>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Box title={<span>Send it with the API <span className="text-xs font-normal text-muted">e.g. a nightly job after the shop&apos;s order export</span></span>}>
           <div className="space-y-3 p-4">
-            <p>One row per <b>day × product × channel</b>; send all of a day&apos;s products together. Re-sending a day replaces its rows, so a nightly job can safely retry. Any invalid row rejects the whole batch.</p>
-            <pre className="rounded-md whitespace-pre-wrap break-all bg-[#0d1117] p-3 font-mono text-xs leading-relaxed text-[#e6edf3]">{`curl -X POST ${origin}/api/sales \\${auth}
+            <p>One row per <b>day × product × channel</b>; send all of a day&apos;s products together. Re-sending a row for the same day, product and channel updates it, so a nightly job can safely retry. Any invalid row rejects the whole batch.</p>
+            <pre className="rounded-md whitespace-pre-wrap break-all bg-code-bg p-3 font-mono text-xs leading-relaxed text-code-fg">{`curl -X POST ${origin}/api/sales \\${auth}
   -H "Content-Type: application/json" \\
   -d '{"rows":[
     {"date":"${example}","sku":"KOP-1001","channel":"marketplace","units":3,"revenue":26.97,"rank":4},
@@ -97,7 +98,7 @@ export default async function SalesDataPage({ searchParams }: { searchParams: SP
             <form action={uploadSalesCsv} className="space-y-2 p-4">
               <input type="file" name="file" accept=".csv,text/csv" className="block w-full rounded-md border border-border px-2 py-1.5" />
               <textarea name="csv" rows={4} placeholder={`date,sku,channel,units,revenue,rank\n${example},KOP-1001,marketplace,3,26.97,4`} className="w-full rounded-md border border-border px-2 py-1.5 font-mono text-xs" />
-              <button className="rounded-md bg-[#1f883d] px-4 py-1.5 font-medium text-white hover:bg-[#1a7f37]">Import sales</button>
+              <button className="rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover">Import sales</button>
             </form>
           </Box>
           <Box title="If a client will not share revenue">

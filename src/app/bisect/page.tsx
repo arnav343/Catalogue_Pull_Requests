@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Bot, ChartLine, CircleCheck, Crosshair, ScrollText, TriangleAlert, Undo2 } from "lucide-react";
 import { connection } from "next/server";
 import { sql } from "drizzle-orm";
 import { db } from "@/db/client";
@@ -12,7 +13,7 @@ import { loadChannels } from "@/lib/pr/service";
 import { listCategories } from "@/lib/queries/catalogue";
 import { formatValue } from "@/lib/values";
 import { LineChart } from "@/components/LineChart";
-import { Badge, Box, Contrast, EmptyState, OptionalBadge, PageHeader } from "@/components/ui";
+import { Badge, Box, Contrast, EmptyState, OptionalBadge, PageHeader, Notice } from "@/components/ui";
 import { revertAction, runBisectAction } from "./actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -44,8 +45,8 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
   return (
     <div>
       <PageHeader title={<span>Bisect <OptionalBadge /></span>} subtitle="Find the published change behind a sales or ranking drop, like git bisect over catalogue releases." />
-      {error && <div className="mb-4 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
-      {!latest && <div className="mb-4 rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
+      {!latest && <div className="mb-4 rounded-md border border-attention-border bg-attention-bg px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
 
       <form action={runBisectAction} className="mb-6 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">Metric
@@ -58,13 +59,13 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
           <select name="brand" defaultValue={params.brand} className={input}><option value="">All brands</option>{brands.map((b) => <option key={b.brand} value={b.brand}>{b.brand}</option>)}</select></label>
         <label className="flex flex-col gap-1 text-xs text-muted">From<input type="date" name="from" defaultValue={params.from} className={input} /></label>
         <label className="flex flex-col gap-1 text-xs text-muted">To<input type="date" name="to" defaultValue={params.to} className={input} /></label>
-        <button className="rounded-md bg-[#1f883d] px-4 py-1.5 font-medium text-white hover:bg-[#1a7f37]">Run bisect</button>
+        <button className="rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover">Run bisect</button>
         {latest && (
           <div className="flex w-full flex-wrap items-center gap-1 text-xs text-muted">
             <span>Quick range:</span>
             {QUICK_RANGES.map((n) => (
               <button key={n} name="range" value={n} title={`Run bisect from ${lastDays(latest, n).from} to ${latest}`}
-                className={`rounded-full border px-2.5 py-0.5 font-medium ${activeRange === n ? "border-[#0969da] bg-[#ddf4ff] text-[#0969da]" : "border-border bg-canvas text-fg hover:bg-subtle"}`}>
+                className={`rounded-full border px-2.5 py-0.5 font-medium ${activeRange === n ? "border-accent bg-accent-bg text-accent" : "border-border bg-canvas text-fg hover:bg-subtle"}`}>
                 Last {n} days
               </button>
             ))}
@@ -72,7 +73,7 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
           </div>
         )}
       </form>
-      {runId ? <BisectResultView params={params} runId={runId} /> : <EmptyState title="Pick a metric and a window, then run bisect">{!prefilled ? "The defaults look at marketplace revenue for “Office > Paper” over the last 50 days." : "The form is filled in from the link you followed: press Run bisect."}</EmptyState>}
+      {runId ? <BisectResultView params={params} runId={runId} /> : <EmptyState icon={Crosshair} title="Pick a metric and a window, then run bisect">{!prefilled ? "The defaults look at marketplace revenue for “Office > Paper” over the last 50 days." : "The form is filled in from the link you followed: press Run bisect."}</EmptyState>}
     </div>
   );
 }
@@ -117,7 +118,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
   const explanation = cp && !contract ? await explainBisect(facts) : null;
 
   if (!cp) {
-    return <EmptyState title="No significant drop in this window">{products} products checked in {Math.round(ms)} ms. Try a wider window or another channel.</EmptyState>;
+    return <EmptyState icon={CircleCheck} title="No significant drop in this window">{products} products checked in {Math.round(ms)} ms. Try a wider window or another channel.</EmptyState>;
   }
   return (
     <div className="space-y-4">
@@ -143,7 +144,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
       </Box>
 
       {top && contract && (
-        <Box title={<span>🎯 Likely cause: <Link className="link" href={href(top.release)}>{label(top.release)}</Link> <Badge tone={top.confidence === "high" ? "danger" : top.confidence === "medium" ? "attention" : "neutral"}>{top.confidence} confidence</Badge> <Badge tone="accent">channel change, not our release</Badge></span>}>
+        <Box title={<span className="inline-flex flex-wrap items-center gap-1.5"><Crosshair size={15} className="text-danger" aria-hidden />Likely cause: <Link className="link" href={href(top.release)}>{label(top.release)}</Link> <Badge tone={top.confidence === "high" ? "danger" : top.confidence === "medium" ? "attention" : "neutral"}>{top.confidence} confidence</Badge> <Badge tone="accent">channel change, not our release</Badge></span>}>
           <div className="space-y-3 p-4">
             <div className="text-base font-semibold">{top.release.title}</div>
             <div className="text-muted">{contract.channelName} changed its rules on {top.release.publishedOn}. None of our releases explains the drop: the new rule rejected {top.touched} listings in this selection, and they explain {Math.round(top.explainedShare * 100)}% of it. Fields: {top.release.fields.join(", ")}</div>
@@ -155,7 +156,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
             </tbody></table>
             <div className="flex flex-wrap items-center gap-2">
               {fixRule >= 0 && <form action={runFixit}><input type="hidden" name="channel" value={contract.channel} /><input type="hidden" name="rule" value={fixRule} /><AgentButton /></form>}
-              <Link className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle" href={href(top.release)}>📜 Open {label(top.release)}: all rejected listings</Link>
+              <Link className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle" href={href(top.release)}><ScrollText size={14} className="mr-1 inline align-[-2px]" aria-hidden />Open {label(top.release)}: all rejected listings</Link>
               <span className="text-xs text-muted">Nothing of ours to revert: fix the listings (the agent opens a pull request), or record the next rule change as a proposal before it takes effect.</span>
             </div>
           </div>
@@ -163,12 +164,12 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
       )}
 
       {top && !contract && (
-        <Box title={<span>🎯 Likely cause: <Link className="link" href={`/pull-requests/${top.release.prId}`}>PR #{top.release.prId}</Link> <Badge tone={top.confidence === "high" ? "danger" : top.confidence === "medium" ? "attention" : "neutral"}>{top.confidence} confidence</Badge></span>}>
+        <Box title={<span className="inline-flex flex-wrap items-center gap-1.5"><Crosshair size={15} className="text-danger" aria-hidden />Likely cause: <Link className="link" href={`/pull-requests/${top.release.prId}`}>PR #{top.release.prId}</Link> <Badge tone={top.confidence === "high" ? "danger" : top.confidence === "medium" ? "attention" : "neutral"}>{top.confidence} confidence</Badge></span>}>
           <div className="space-y-3 p-4">
             <div className="text-base font-semibold">{top.release.title}</div>
             <div className="text-muted">{top.release.author} · published {top.release.publishedOn} · touched {top.touched} products in this selection · explains {Math.round(top.explainedShare * 100)}% of the drop · fields: {top.release.fields.join(", ")}</div>
-            {explanation && <p><span className="text-xs text-muted">🤖 {explanation.source === "llm" ? explanation.model : "template"}:</span> {explanation.summary}</p>}
-            {explanation?.risks.map((r) => <p key={r} className="text-attention">⚠ {r}</p>)}
+            {explanation && <p><span className="text-xs text-muted"><Bot size={12} className="mr-0.5 inline align-[-1px]" aria-hidden />{explanation.source === "llm" ? explanation.model : "template"}:</span> {explanation.summary}</p>}
+            {explanation?.risks.map((r) => <p key={r} className="text-attention"><TriangleAlert size={13} className="mr-1 inline align-[-2px]" aria-hidden />{r}</p>)}
             <table className="w-full font-mono text-[13px]"><tbody>
               {sample.map((s, i) => (
                 <tr key={i} className="border-t border-border"><td className="px-2 py-1"><Link className="link" href={`/catalogue/${s.sku}`}>{s.sku}</Link></td><td className="px-2 py-1 font-sans text-muted">{s.attribute_key}</td>
@@ -176,10 +177,10 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
               ))}
             </tbody></table>
             <form action={revertAction}><input type="hidden" name="prId" value={top.release.prId} /><input type="hidden" name="run" value={runId} />
-              <button className="rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">↩ Create revert PR for #{top.release.prId}</button>
+              <button className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover"><Undo2 size={14} className="mr-1 inline align-[-2px]" aria-hidden />Create revert PR for #{top.release.prId}</button>
               <span className="ml-2 text-xs text-muted">Opens a pull request with the old values (impact preview included); nothing is published until it is merged.</span>
             </form>
-            <p><Link className="link" href={`/pull-requests/${top.release.prId}?tab=results&rch=${params.channel}`}>📈 See what #{top.release.prId} did to sales, measured against untouched products →</Link></p>
+            <p><Link className="link" href={`/pull-requests/${top.release.prId}?tab=results&rch=${params.channel}`}><ChartLine size={14} className="mr-1 inline align-[-2px]" aria-hidden />See what #{top.release.prId} did to sales, measured against untouched products →</Link></p>
           </div>
         </Box>
       )}
@@ -192,7 +193,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
                 <td className="px-3 py-2 align-top"><Link className="link whitespace-nowrap font-mono" href={href(c.release)}>{shortLabel(c.release)}</Link></td>
                 <td className="px-3 py-2"><div>{c.release.contract && <span className="mr-1"><Badge tone="accent">{c.release.contract.channelName}</Badge></span>}{c.release.title}</div><div className="text-xs text-muted">{c.release.publishedOn} · {c.touched} products</div></td>
                 <td className="w-40 px-3 py-2">
-                  <div className="h-2 rounded bg-subtle"><div className="h-2 rounded bg-[#cf222e]" style={{ width: `${Math.round(c.explainedShare * 100)}%` }} /></div>
+                  <div className="h-2 rounded bg-subtle"><div className="h-2 rounded bg-danger" style={{ width: `${Math.round(c.explainedShare * 100)}%` }} /></div>
                   <div className="text-xs text-muted">{Math.round(c.explainedShare * 100)}% of the drop</div>
                 </td>
               </tr>
@@ -208,7 +209,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
                   <div className="flex items-center gap-2"><span className="text-muted">Step {i + 1}:</span> test changes up to <b>{(() => { const r = candidates.find((c) => c.release.prId === s.prId)?.release; return r ? shortLabel(r) : `#${s.prId}`; })()}</b>
                     <Badge tone={s.verdict === "bad" ? "danger" : "success"}>{s.verdict}</Badge><span className="text-xs text-muted">{Math.round(s.explained * 100)}% explained</span></div>
                   <div className="mt-1 flex gap-0.5">{ordered.map((c, j) => (
-                    <div key={c.release.prId} title={label(c.release)} className={`h-2 flex-1 rounded ${j < s.lo || j > s.hi ? "bg-[#eaeef2]" : j === s.mid ? "bg-accent" : "bg-[#9ec5fe]"}`} />
+                    <div key={c.release.prId} title={label(c.release)} className={`h-2 flex-1 rounded ${j < s.lo || j > s.hi ? "bg-hover" : j === s.mid ? "bg-accent" : "bg-accent-soft"}`} />
                   ))}</div>
                 </li>
               );

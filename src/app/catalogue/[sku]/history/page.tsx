@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { productHistory } from "@/lib/blameService";
 import { formatValue } from "@/lib/values";
-import { AuthorTypeBadge, CommitLink, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, CommitLink, EmptyState, FieldName, PageHeader, fmtDate } from "@/components/ui";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -19,10 +19,10 @@ export default async function FieldHistoryPage({ params, searchParams }: { param
   return (
     <div>
       <p className="mb-2 text-muted"><Link href="/catalogue" className="link">Catalogue</Link> / <Link href={`/catalogue/${sku}`} className="link">{sku}</Link> / history</p>
-      <PageHeader title={<>Field history {field && <code>{field}</code>}</>} subtitle="Every change to this product, newest first." />
+      <PageHeader title={<>Field history{field && <span className="font-normal text-muted"> · <FieldName k={field} /></span>}</>} subtitle="Every change to this product, newest first." />
       <div className="mb-4 flex flex-wrap gap-1">
-        <Link href={`/catalogue/${sku}/history`} className={`rounded-full border px-2 py-0.5 text-xs ${!field ? "border-accent bg-[#ddf4ff]" : "border-border"}`}>all fields</Link>
-        {keys.map((k) => <Link key={k} href={`/catalogue/${sku}/history?field=${encodeURIComponent(k)}`} className={`rounded-full border px-2 py-0.5 font-mono text-xs ${k === field ? "border-accent bg-[#ddf4ff]" : "border-border"}`}>{k}</Link>)}
+        <Link href={`/catalogue/${sku}/history`} className={`rounded-full border px-2 py-0.5 text-xs ${!field ? "border-accent-border bg-accent-bg text-accent" : "border-border hover:bg-subtle"}`}>All fields</Link>
+        {keys.map((k) => <Link key={k} href={`/catalogue/${sku}/history?field=${encodeURIComponent(k)}`} className={`rounded-full border px-2 py-0.5 text-xs ${k === field ? "border-accent-border bg-accent-bg text-accent" : "border-border hover:bg-subtle"}`}><FieldName k={k} /></Link>)}
       </div>
       {history.length === 0 ? <EmptyState title="No changes for this field" /> : (
         <ol className="relative ml-3 border-l-2 border-border">

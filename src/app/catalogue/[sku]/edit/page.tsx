@@ -21,7 +21,7 @@ export default async function EditProductPage({ params, searchParams }: { params
       <div className="max-w-4xl">
         <p className="mb-2 text-muted"><Link href="/catalogue" className="link">Catalogue</Link> / <Link href={`/catalogue/${encodeURIComponent(sku)}`} className="link">{sku}</Link> / edit</p>
         <PageHeader title={<>Edit <span className="font-mono font-normal text-muted">{sku}</span></>} />
-        <div className="rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-3">
+        <div className="rounded-md border border-attention-border bg-attention-bg px-4 py-3">
           {sku} is a new product that is not on main yet, so there is nothing to edit.
           {data.proposal && <> Review or change its values in <Link className="link" href={`/pull-requests/${data.proposal.prId}?tab=files`}>pull request #{data.proposal.prId}</Link>.</>}
         </div>

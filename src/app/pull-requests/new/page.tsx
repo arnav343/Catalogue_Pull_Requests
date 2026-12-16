@@ -2,7 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { listCategories } from "@/lib/queries/catalogue";
 import { loadAttributes } from "@/lib/pr/service";
-import { Box, PageHeader } from "@/components/ui";
+import { Box, PageHeader, Notice } from "@/components/ui";
 import { createCsvPr, createPriceRulePr, createRemapPr, createRenamePr, openProductEdit } from "../actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
@@ -16,7 +16,7 @@ const KINDS = [
 
 const input = "rounded-md border border-border px-3 py-1.5";
 const label = "flex flex-col gap-1 font-medium";
-const submit = "self-start rounded-md bg-[#1f883d] px-4 py-1.5 font-medium text-white hover:bg-[#1a7f37]";
+const submit = "self-start rounded-md bg-primary px-4 py-1.5 font-medium text-white hover:bg-primary-hover";
 
 export default async function NewPrPage({ searchParams }: { searchParams: SP }) {
   await connection();
@@ -37,7 +37,7 @@ export default async function NewPrPage({ searchParams }: { searchParams: SP }) 
             className={`-mb-px rounded-t-md border px-3 py-1.5 ${k.key === kind ? "border-border border-b-canvas bg-canvas font-semibold" : "border-transparent text-muted hover:text-fg"}`}>{k.label}</Link>
         ))}
       </div>
-      {error && <div className="mb-4 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
 
       <Box>
         <div className="p-4">

@@ -1,9 +1,10 @@
 import Link from "next/link";
+import { Crosshair, Download, TriangleAlert } from "lucide-react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getContract } from "@/lib/contractService";
 import { overallDirection } from "@/lib/contracts";
-import { Badge, Box, PageHeader } from "@/components/ui";
+import { Badge, Box, PageHeader, Notice } from "@/components/ui";
 import { runFixit } from "@/app/agents/actions";
 import { AgentButton } from "@/app/agents/AgentButton";
 import { decideAction } from "../../../actions";
@@ -31,12 +32,12 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
       <PageHeader
         title={<span>{channel.name} contract v{c.version} <Badge tone={STATUS_TONE[c.status]}>{c.status}</Badge></span>}
         subtitle={c.title}
-        actions={<a href={`/channels/${key}/contract/odcs?v=${c.version}`} className="rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">⬇ ODCS JSON</a>}
+        actions={<a href={`/channels/${key}/contract/odcs?v=${c.version}`} className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover"><Download size={14} className="mr-1 inline align-[-2px]" aria-hidden />ODCS JSON</a>}
       />
       <p className="-mt-2 mb-4 text-sm"><Link href={`/channels/${key}/contract`} className="text-accent hover:underline">← {channel.name} contract</Link></p>
-      {error && <div className="mb-4 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {error && <Notice tone="danger" className="mb-4">{error}</Notice>}
 
-      <div className={`mb-4 rounded-md border px-4 py-3 ${affected.length ? "border-[#ff818266] bg-del-bg" : "border-[#4ac26b66] bg-add-bg"}`}>
+      <div className={`mb-4 rounded-md border px-4 py-3 ${affected.length ? "border-danger-border bg-del-bg" : "border-success-border bg-add-bg"}`}>
         {proposal ? (
           <p className="font-semibold">{affected.length
             ? `Accepting this would reject ${affected.length} listing${affected.length === 1 ? "" : "s"} on ${channel.name} with today's catalogue.`
@@ -53,12 +54,12 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {stale && (
-            <p className="w-full text-sm font-semibold text-attention">⚠ Proposed against v{c.baseVersion}, but v{view.active!.version} is active now: accepting it would undo v{view.active!.version}&apos;s changes. <Link className="link" href={`/channels/${key}/contract`}>Propose it again</Link> on v{view.active!.version}, then reject this one.</p>
+            <p className="w-full text-sm font-semibold text-attention"><TriangleAlert size={14} className="mr-1 inline align-[-2px]" aria-hidden />Proposed against v{c.baseVersion}, but v{view.active!.version} is active now: accepting it would undo v{view.active!.version}&apos;s changes. <Link className="link" href={`/channels/${key}/contract`}>Propose it again</Link> on v{view.active!.version}, then reject this one.</p>
           )}
           {c.status === "proposed" && (
             <form action={decideAction} className="flex gap-2">
               <input type="hidden" name="channel" value={key} /><input type="hidden" name="version" value={c.version} />
-              {!stale && <button name="decision" value="accept" className="rounded-md bg-[#1f883d] px-3 py-1 font-medium text-white hover:bg-[#1a7f37]">Accept: the channel applies this now</button>}
+              {!stale && <button name="decision" value="accept" className="rounded-md bg-primary px-3 py-1 font-medium text-white hover:bg-primary-hover">Accept: the channel applies this now</button>}
               <button name="decision" value="reject" className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle">Reject proposal</button>
             </form>
           )}
@@ -66,7 +67,7 @@ export default async function ContractVersionPage({ params, searchParams }: { pa
             <form action={runFixit}><input type="hidden" name="channel" value={key} /><input type="hidden" name="rule" value={fixRule} /><AgentButton /></form>
           )}
           {!proposal && bisectHref && affected.length > 0 && (
-            <Link href={bisectHref} className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle">🔎 Bisect {view.topCategory} sales around this change</Link>
+            <Link href={bisectHref} className="rounded-md border border-border bg-canvas px-3 py-1 font-medium hover:bg-subtle"><Crosshair size={14} className="mr-1 inline align-[-2px]" aria-hidden />Bisect {view.topCategory} sales around this change</Link>
           )}
         </div>
       </div>

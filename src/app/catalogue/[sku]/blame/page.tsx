@@ -33,7 +33,7 @@ export default async function BlamePage({ params, searchParams }: { params: Prom
         ].map((s, i) => (
           <div key={s.k} className="flex items-center gap-2">
             {i > 0 && <span className="text-xl text-muted">→</span>}
-            <div className={`rounded-md border p-3 ${i === 2 ? "border-[#ff8182] bg-del-bg" : "border-border"}`}>
+            <div className={`rounded-md border p-3 ${i === 2 ? "border-danger-border bg-del-bg" : "border-border"}`}>
               <div className="text-xs text-muted">{s.k}</div><div className="font-semibold">{s.v}</div>
               <div className="font-mono text-[13px]">{formatValue(s.val)}</div>
             </div>

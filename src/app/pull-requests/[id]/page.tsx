@@ -9,7 +9,9 @@ import { prFacts, summarizeImpact } from "@/lib/pr/summary";
 import { explainPr } from "@/lib/explain";
 import type { ChannelDef, Issue } from "@/lib/channels/engine";
 import { formatValue, valuesEqual } from "@/lib/values";
-import { Badge, Box, CommitLink, Contrast, EmptyState, ProductImage, ValueView, fmtDate } from "@/components/ui";
+import { Badge, Box, ChannelIcon, CommitLink, Contrast, EmptyState, FieldName, Notice, ProductImage, ValueView, btn, fmtDate } from "@/components/ui";
+import { Bot, CircleCheck, CircleX, Pause, Pencil, SearchX, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { fieldName } from "@/lib/values";
 import { KindBadge, StatusBadge } from "../badges";
 import { fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr } from "../actions";
 import { productDecision, reviewCounts, suggestFixes, type Decision, type FixSuggestion, type ReviewCounts } from "@/lib/pr/review";
@@ -23,8 +25,6 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 type SP = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
 const PER_PAGE = 25;
-
-const CHANNEL_ICON: Record<string, string> = { marketplace: "🛒", b2b_shop: "🏬", ads: "📣", pdf_catalogue: "📄", translations: "🌐" };
 
 export default async function PrPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await connection();
@@ -65,7 +65,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const fragileCount = stress.scenarios.filter((x) => x.verdict === "fragile").length;
   const tabs = [
     ...(conflicts.length ? [{ key: "conflicts", label: `Conflicts`, count: unresolved ? `${unresolved} open` : `${conflicts.length} resolved` }] : []),
-    ...(pr.status === "merged" ? [{ key: "results", label: "📈 Results", count: results ? verdictLabel(results.readout, channelNames) : "no release" }] : []),
+    ...(pr.status === "merged" ? [{ key: "results", label: "Results", count: results ? verdictLabel(results.readout, channelNames) : "no release" }] : []),
     { key: "impact", label: "Impact", count: String(impact.breakingProductIds.length ? `${impact.breakingProductIds.length} breaking` : "ok") },
     { key: "files", label: "Products changed", count: String(products) },
     { key: "stress", label: "Stress test", count: fragileCount ? `${fragileCount} edge case${fragileCount === 1 ? "" : "s"}` : "ok" },
@@ -81,22 +81,22 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         <span>· {products} products · {rows.length} fields</span>
         {pr.mergeCommitId && <span>· merged as <CommitLink id={pr.mergeCommitId} /> {fmtDate(pr.mergedAt)}</span>}
         {reverts.map((r) => <Badge key={r.id} tone={r.status === "merged" ? "danger" : "attention"}>{r.status === "merged" ? "reverted by" : "revert open:"} <Link href={`/pull-requests/${r.id}`} className="ml-1 underline">#{r.id}</Link></Badge>)}
-        {agentRun && <Badge tone="accent">🤖 opened by an agent · <Link href={`/agents/${agentRun.id}`} className="ml-1 underline">run #{agentRun.id}</Link></Badge>}
+        {agentRun && <Badge tone="accent"><Bot size={12} aria-hidden />opened by an agent · <Link href={`/agents/${agentRun.id}`} className="ml-1 underline">run #{agentRun.id}</Link></Badge>}
         {pr.revertOfPrId && <Badge tone="attention">reverts <Link href={`/pull-requests/${pr.revertOfPrId}`} className="ml-1 underline">#{pr.revertOfPrId}</Link></Badge>}
         {pr.kind === "supplier_feed" && <Badge tone={manualFixesOverwritten ? "danger" : "success"}>manual fixes overwritten = {manualFixesOverwritten}</Badge>}
-        {review.learnedRows > 0 && <Badge tone="accent">✨ {review.learnedRows} learned fix{review.learnedRows === 1 ? "" : "es"} · <Link href={`/pull-requests/${pr.id}?tab=files&breaking=1`} className="ml-1 underline">review</Link></Badge>}
-        {pr.learnedRuleId && <Badge tone="accent">✨ applies a learned fix · <Link href={`/learned-fixes#rule-${pr.learnedRuleId}`} className="ml-1 underline">{learnedRules.get(pr.learnedRuleId)?.description ?? "rule"}</Link></Badge>}
+        {review.learnedRows > 0 && <Badge tone="accent"><Sparkles size={12} aria-hidden />{review.learnedRows} learned fix{review.learnedRows === 1 ? "" : "es"} · <Link href={`/pull-requests/${pr.id}?tab=files&breaking=1`} className="ml-1 underline">review</Link></Badge>}
+        {pr.learnedRuleId && <Badge tone="accent"><Sparkles size={12} aria-hidden />applies a learned fix · <Link href={`/learned-fixes#rule-${pr.learnedRuleId}`} className="ml-1 underline">{learnedRules.get(pr.learnedRuleId)?.description ?? "rule"}</Link></Badge>}
       </div>
-      {pr.description && <p className="mt-3 whitespace-pre-wrap rounded-md border border-border bg-subtle px-4 py-2">{pr.description}</p>}
-      {notice && <div className="mt-3 rounded-md border border-[#54aeff66] bg-[#ddf4ff] px-4 py-2">{notice}</div>}
-      {error && <div className="mt-3 rounded-md border border-[#ff818266] bg-del-bg px-4 py-2 text-danger">{error}</div>}
+      {pr.description && <p className="mt-3 max-w-4xl whitespace-pre-wrap text-muted">{pr.description}</p>}
+      {notice && <Notice tone="success" className="mt-3">{notice}</Notice>}
+      {error && <Notice tone="danger" className="mt-3">{error}</Notice>}
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">
           {contrast && <Contrast without={contrast.without} withUs={contrast.withUs} tool={contrast.tool} />}
           <ImpactCards impact={impact} channels={channels} />
           {atRisk && <RevenueAtRisk risks={atRisk.risks} names={channelNames} dataTo={atRisk.dataTo} />}
-          <Box title={<span>🤖 Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "template (no LLM key set)"}</span></span>}>
+          <Box title={<span className="flex items-center gap-1.5"><Bot size={15} className="text-muted" aria-hidden />Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "template (no LLM key set)"}</span></span>}>
             <div className="space-y-2 p-4">
               <p>{explanation.summary}</p>
               {explanation.risks.length > 0 && <ul className="list-disc pl-5 text-danger">{explanation.risks.map((r) => <li key={r}>{r}</li>)}</ul>}
@@ -106,11 +106,11 @@ export default async function PrPage({ params, searchParams }: { params: Promise
         <Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} products={new Set(rows.filter((r) => !r.excluded).map((r) => r.productId)).size} unresolved={unresolved} ms={impact.ms} review={review} />
       </div>
 
-      <div className="mt-6 flex gap-1 border-b border-border">
+      <div className="mt-8 flex gap-5 overflow-x-auto border-b border-border">
         {tabs.map((t) => (
           <Link key={t.key} href={`/pull-requests/${pr.id}?tab=${t.key}`}
-            className={`-mb-px rounded-t-md border px-3 py-1.5 ${t.key === tab ? "border-border border-b-canvas bg-canvas font-semibold" : "border-transparent text-muted hover:text-fg"}`}>
-            {t.label} <span className="ml-1 rounded-full bg-[#eaeef2] px-1.5 text-xs font-normal">{t.count}</span>
+            aria-current={t.key === tab ? "page" : undefined} className={`-mb-px shrink-0 border-b-2 px-0.5 pb-2 whitespace-nowrap ${t.key === tab ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:border-border-strong hover:text-fg"}`}>
+            {t.label} <span className="tabular ml-1 rounded-full bg-hover px-1.5 py-px text-xs font-normal text-muted">{t.count}</span>
           </Link>
         ))}
       </div>
@@ -134,12 +134,13 @@ function Delta({ n, good, label }: { n: number; good?: boolean; label: string })
 function ImpactCards({ impact, channels }: { impact: Impact; channels: ChannelDef[] }) {
   return (
     <Box title={<span>Impact per channel <span className="text-xs font-normal text-muted">computed before publishing, {impact.affectedProductIds.length} products, {Math.round(impact.ms)} ms</span></span>}>
-      <div className="grid gap-px bg-border sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+      <div className="flex flex-wrap gap-px bg-border">
         {impact.channels.map((c) => {
           const bad = c.newErrors.length > 0;
           return (
-            <div key={c.key} className={`bg-canvas p-3 ${bad ? "shadow-[inset_0_3px_0_#cf222e]" : "shadow-[inset_0_3px_0_#1a7f37]"}`}>
-              <div className="font-semibold">{CHANNEL_ICON[c.key]} {channels.find((x) => x.key === c.key)?.name}</div>
+            <div key={c.key} className="min-w-[11rem] flex-1 basis-44 bg-canvas p-3">
+              <div className="flex items-center gap-1.5 font-semibold"><ChannelIcon channel={c.key} />{channels.find((x) => x.key === c.key)?.name}
+                {bad ? <CircleX size={15} className="ml-auto text-danger" aria-label="new errors" /> : <CircleCheck size={15} className="ml-auto text-success" aria-label="no new errors" />}</div>
               <div className="mt-2 flex flex-wrap gap-1">
                 <Delta n={c.newErrors.length} label="errors" />
                 {c.fixedErrors.length > 0 && <Delta n={c.fixedErrors.length} good label="errors fixed" />}
@@ -166,10 +167,10 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
         <div className="flex flex-col gap-2 p-4">
           <p className="text-muted">This pull request is merged{mergedRevert ? <> and was reverted by <Link className="link" href={`/pull-requests/${mergedRevert}`}>#{mergedRevert}</Link></> : null}.</p>
           {openRevert ? (
-            <Link href={`/pull-requests/${openRevert}`} className="rounded-md border border-border bg-subtle px-3 py-1.5 text-center font-medium hover:bg-[#eaeef2]">View open revert #{openRevert}</Link>
+            <Link href={`/pull-requests/${openRevert}`} className={btn("secondary")}>View open revert #{openRevert}</Link>
           ) : (
             <form action={revertPr}><input type="hidden" name="id" value={prId} />
-              <button className="w-full rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">↩ Revert</button>
+              <button className={`w-full ${btn("secondary")}`}><Undo2 size={15} aria-hidden />Revert</button>
             </form>
           )}
           <p className="text-xs text-muted">Revert opens a new pull request that restores the values from before this merge, with its own impact preview. Fields changed again since are left alone.</p>
@@ -184,14 +185,14 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
   return (
     <Box title="Review">
       <div className="flex flex-col gap-2 p-4">
-        {blocked && <p className="text-attention">Resolve {unresolved} conflict{unresolved === 1 ? "" : "s"} before merging.</p>}
+        {blocked && <p className="flex items-center gap-1.5 text-attention"><TriangleAlert size={14} aria-hidden />Resolve {unresolved} conflict{unresolved === 1 ? "" : "s"} before merging.</p>}
         {(review.fixedProducts > 0 || review.leftOutProducts > 0 || review.learnedProducts > 0 || breaking > 0) && (
-          <div className="rounded-md border border-border bg-subtle px-3 py-2 text-xs">
+          <div className="rounded-md border border-border bg-canvas px-3 shadow-card py-2 text-xs">
             <div className="font-semibold">Your review</div>
             <div className="mt-1 flex flex-wrap gap-1">
-              {review.fixedProducts > 0 && <Badge tone="success">✎ {review.fixedProducts} fixed</Badge>}
-              {review.learnedProducts > 0 && <Badge tone="accent">✨ {review.learnedProducts} with learned fixes</Badge>}
-              {review.leftOutProducts > 0 && <Badge>⏸ {review.leftOutProducts} left out</Badge>}
+              {review.fixedProducts > 0 && <Badge tone="success"><Pencil size={11} aria-hidden />{review.fixedProducts} fixed</Badge>}
+              {review.learnedProducts > 0 && <Badge tone="accent"><Sparkles size={11} aria-hidden />{review.learnedProducts} with learned fixes</Badge>}
+              {review.leftOutProducts > 0 && <Badge><Pause size={11} aria-hidden />{review.leftOutProducts} left out</Badge>}
               <Badge tone={breaking ? "danger" : "success"}>{breaking ? `${breaking} still breaking` : "0 breaking"}</Badge>
             </div>
             {breaking > 0 && <Link className="link mt-1 inline-block" href={`/pull-requests/${prId}?tab=files&breaking=1`}>Keep, leave out or fix each product →</Link>}
@@ -200,22 +201,22 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
         <form action={mergePr}><input type="hidden" name="id" value={prId} />
           {breaking ? (
             <ConfirmButton disabled={blocked} message={`Merge anyway? ${breaking} product${breaking === 1 ? "" : "s"} will break on at least one channel.`}
-              className="w-full rounded-md border border-[#cf222e] bg-subtle px-3 py-1.5 font-medium text-danger hover:bg-del-bg disabled:opacity-50">
+              className={`w-full ${btn("danger-solid")}`}>
               Merge anyway ({breaking} breaking)
             </ConfirmButton>
           ) : (
-            <button disabled={blocked} className="w-full rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37] disabled:opacity-50">Approve &amp; merge</button>
+            <button disabled={blocked} className={`w-full ${btn("merge")}`}>Approve &amp; merge</button>
           )}
         </form>
         {breaking > 0 && breaking < products && (
           <form action={mergePr}><input type="hidden" name="id" value={prId} /><input type="hidden" name="mode" value="exclude_breaking" />
-            <button disabled={blocked} className="w-full rounded-md bg-[#1f883d] px-3 py-1.5 font-medium text-white hover:bg-[#1a7f37] disabled:opacity-50">
+            <button disabled={blocked} className={`w-full text-center whitespace-normal! ${btn("primary")}`}>
               Leave out {breaking} breaking product{breaking === 1 ? "" : "s"} and merge the rest
             </button>
           </form>
         )}
         <form action={rejectPr}><input type="hidden" name="id" value={prId} />
-          <button className="w-full rounded-md border border-border bg-subtle px-3 py-1.5 font-medium text-danger hover:bg-del-bg">Reject</button>
+          <button className={`w-full ${btn("danger")}`}>Reject</button>
         </form>
         <p className="text-xs text-muted">Merging creates one commit and one release (published now). Preview took {Math.round(ms)} ms.</p>
       </div>
@@ -244,11 +245,11 @@ function IssueList({ issues, label, tone }: { issues: Issue[]; label: string; to
 
 function ImpactDetails({ impact, channels, prId }: { impact: Impact; channels: ChannelDef[]; prId: number }) {
   const any = impact.channels.some((c) => c.newErrors.length || c.fixedErrors.length || c.newWarnings.length);
-  if (!any) return <EmptyState title="No channel changes its errors">Every channel validates the same before and after this pull request.</EmptyState>;
+  if (!any) return <EmptyState icon={CircleCheck} title="No channel changes its errors">Every channel validates the same before and after this pull request.</EmptyState>;
   return (
     <div className="space-y-3">
       {impact.channels.filter((c) => c.newErrors.length || c.fixedErrors.length || c.newWarnings.length).map((c) => (
-        <Box key={c.key} title={<span>{CHANNEL_ICON[c.key]} {channels.find((x) => x.key === c.key)?.name} <Link className="link ml-2 text-xs font-normal" href={`/pull-requests/${prId}?tab=files&channel=${c.key}`}>show products</Link></span>}>
+        <Box key={c.key} title={<span className="flex items-center gap-1.5"><ChannelIcon channel={c.key} />{channels.find((x) => x.key === c.key)?.name} <Link className="link ml-2 text-xs font-normal" href={`/pull-requests/${prId}?tab=files&channel=${c.key}`}>show products</Link></span>}>
           <div className="space-y-3 p-4">
             <IssueList issues={c.newErrors} label="New errors" tone="danger" />
             <IssueList issues={c.newWarnings} label="New warnings" tone="danger" />
@@ -295,35 +296,35 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
     <div>
       <form className="mb-3 flex flex-wrap items-center gap-2" action={`/pull-requests/${prId}`}>
         <input type="hidden" name="tab" value="files" />
-        <select name="channel" defaultValue={filter.channel} className="rounded-md border border-border px-2 py-1">
+        <select name="channel" aria-label="Channel" defaultValue={filter.channel} className="rounded-md border border-border px-2 py-1">
           <option value="">Any channel impact</option>
           {channels.map((c) => <option key={c.key} value={c.key}>New errors in {c.name}</option>)}
         </select>
-        <select name="attr" defaultValue={filter.attr} className="rounded-md border border-border px-2 py-1">
-          <option value="">All attributes</option>
-          {attrs.map((a) => <option key={a} value={a}>{a}</option>)}
+        <select name="attr" aria-label="Field" defaultValue={filter.attr} className="rounded-md border border-border px-2 py-1">
+          <option value="">All fields</option>
+          {attrs.map((a) => <option key={a} value={a}>{fieldName(a)}</option>)}
         </select>
         <label className="flex items-center gap-1"><input type="checkbox" name="breaking" value="1" defaultChecked={filter.breaking} /> Only breaking or reviewed</label>
-        <button className="rounded-md border border-border bg-subtle px-3 py-1 font-medium">Filter</button>
+        <button className="rounded-md border border-border bg-canvas px-3 shadow-card py-1 font-medium">Filter</button>
         <span className="ml-auto text-muted">{ids.length} products</span>
       </form>
-      {shown.length === 0 ? <EmptyState title="No products match these filters" /> : (
+      {shown.length === 0 ? <EmptyState icon={SearchX} title="No products match these filters" action={<Link href={`/pull-requests/${prId}?tab=files`} className={btn("secondary")}>Clear filters</Link>} /> : (
         <div className="space-y-3">
           {shown.map((pid) => {
             const changes = byProduct.get(pid)!;
             const pi = impact.productIssues.get(pid);
             const newIssues = (pi?.after ?? []).filter((a) => !(pi?.before ?? []).some((b) => b.message === a.message && b.channel === a.channel));
             return (
-              <div key={pid} className="overflow-hidden rounded-md border border-border">
+              <div key={pid} className="overflow-hidden rounded-lg border border-border bg-canvas shadow-card">
                 <div className="flex flex-wrap items-center gap-2 border-b border-border bg-subtle px-3 py-1.5">
                   <ProductImage src={imageOf(pid)} alt={nameOf(pid)} size={28} />
                   <Link href={`/catalogue/${changes[0].sku}`} className="link font-mono">{changes[0].sku}</Link>
                   <span className="truncate">{nameOf(pid)}</span>
                   {breaking.has(pid) && <Badge tone="danger">breaking</Badge>}
-                  {decisionOf.get(pid) === "left_out" && <Badge>⏸ left out of merge</Badge>}
-                  {decisionOf.get(pid) === "fixed" && <Badge tone={breaking.has(pid) ? "attention" : "success"}>✎ fixed in review{breaking.has(pid) ? ", still breaking" : ""}</Badge>}
-                  {decisionOf.get(pid) === "learned" && <Badge tone="accent">✨ learned fix</Badge>}
-                  {[...new Set(newIssues.map((i) => i.channel))].map((ch) => <Badge key={ch} tone="danger">{CHANNEL_ICON[ch]} {ch}</Badge>)}
+                  {decisionOf.get(pid) === "left_out" && <Badge><Pause size={11} aria-hidden />left out of merge</Badge>}
+                  {decisionOf.get(pid) === "fixed" && <Badge tone={breaking.has(pid) ? "attention" : "success"}><Pencil size={11} aria-hidden />fixed in review{breaking.has(pid) ? ", still breaking" : ""}</Badge>}
+                  {decisionOf.get(pid) === "learned" && <Badge tone="accent"><Sparkles size={11} aria-hidden />learned fix</Badge>}
+                  {[...new Set(newIssues.map((i) => i.channel))].map((ch) => <Badge key={ch} tone="danger"><ChannelIcon channel={ch} size={11} className="text-danger" />{channels.find((x) => x.key === ch)?.name ?? ch}</Badge>)}
                   {open && reviewed(pid) && <ReviewButtons prId={prId} productId={pid} decision={decisionOf.get(pid)!} back={back} />}
                 </div>
                 <table className="w-full font-mono text-[13px]">
@@ -334,14 +335,14 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
                       const canFix = open && reviewed(pid) && !c.conflict && !c.excluded;
                       return (
                         <tr key={c.id} className={`border-t border-border first:border-t-0 ${c.excluded ? "opacity-50" : ""}`}>
-                          <td className="w-56 px-3 py-1 font-sans text-muted">{c.attributeKey}{c.locale && `@${c.locale}`}{c.conflict && <span className="ml-1 text-attention">conflict</span>}</td>
+                          <td className="w-56 px-3 py-1 font-sans text-muted"><FieldName k={c.attributeKey} locale={c.locale} />{c.conflict && <span className="ml-1 text-attention">conflict</span>}</td>
                           <td className="bg-del-bg px-3 py-1 break-all">− <ValueView field={c.attributeKey} value={c.baseValue} /></td>
                           <td className="bg-add-bg px-3 py-1 break-all">
                             + <ValueView field={c.attributeKey} value={c.resolution ? (c.resolution === "take_ours" ? c.baseValue : c.resolution === "custom" ? c.customValue : c.proposedValue) : c.proposedValue} />
                             {fixed && !learned && <span className="ml-2 font-sans text-xs text-muted">proposed <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s></span>}
                             {learned && (
                               <span className="ml-2 font-sans text-xs text-muted">
-                                supplier sent <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s> · <Link className="text-accent hover:underline" href={`/learned-fixes#rule-${learned.id}`}>✨ {learned.description}</Link>
+                                supplier sent <s><ValueView field={c.attributeKey} value={c.proposedValue} size={40} /></s> · <Link className="text-accent hover:underline" href={`/learned-fixes#rule-${learned.id}`}><Sparkles size={11} className="mr-0.5 inline align-[-1px]" aria-hidden />{learned.description}</Link>
                                 {learned.evidence[0] && <>, learned from {learned.evidence[0].author}&apos;s PR #{learned.evidence[0].prId ?? learned.evidence[0].commitId}</>}
                               </span>
                             )}
@@ -359,21 +360,21 @@ function FilesChanged({ prId, open, rows, impact, channels, nameOf, imageOf, sug
                       const fields = Object.keys(d.after.fields);
                       const iss = newIssues.filter((i) => i.channel === d.key);
                       return (
-                        <div key={d.key} className={`rounded border ${iss.length ? "border-[#ff8182]" : "border-border"}`}>
-                          <div className="bg-subtle px-2 py-1 text-xs font-semibold">{CHANNEL_ICON[d.key]} {d.name}</div>
+                        <div key={d.key} className={`rounded border ${iss.length ? "border-danger-border" : "border-border"}`}>
+                          <div className="flex items-center gap-1.5 bg-subtle px-2 py-1 text-xs font-semibold"><ChannelIcon channel={d.key} size={12} />{d.name}</div>
                           <table className="w-full text-xs"><tbody>
                             {fields.map((f) => {
                               const changed = !valuesEqual(d.before.fields[f], d.after.fields[f]);
                               const bad = iss.some((i) => i.field === f);
                               return (
-                                <tr key={f} className={bad ? "bg-del-bg" : changed ? "bg-[#fff8c5]" : ""}>
-                                  <td className="w-28 px-2 py-0.5 text-muted">{f}</td>
+                                <tr key={f} className={bad ? "bg-del-bg" : changed ? "bg-attention-bg" : ""}>
+                                  <td className="w-28 px-2 py-0.5 text-muted"><FieldName k={f} /></td>
                                   <td className="px-2 py-0.5 font-mono break-all">{changed ? <><s className="text-muted"><ValueView field={f} value={d.before.fields[f]} size={32} /></s> → </> : null}<ValueView field={f} value={d.after.fields[f]} size={32} /></td>
                                 </tr>
                               );
                             })}
                           </tbody></table>
-                          {iss.map((i) => <div key={i.message} className="border-t border-border px-2 py-1 text-xs text-danger">⚠ {i.message}</div>)}
+                          {iss.map((i) => <div key={i.message} className="flex items-start gap-1 border-t border-border px-2 py-1 text-xs text-danger"><TriangleAlert size={12} className="mt-0.5 shrink-0" aria-hidden />{i.message}</div>)}
                         </div>
                       );
                     })}
@@ -403,14 +404,14 @@ function ReviewButtons({ prId, productId, decision, back }: { prId: number; prod
     <form action={reviewProductAction}>
       <input type="hidden" name="id" value={prId} /><input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="decision" value={d} /><input type="hidden" name="back" value={back} />
-      <button title={title} disabled={active} className={`${REVIEW_BTN} ${active ? "border-[#0969da] bg-[#ddf4ff] text-[#0969da]" : "border-border bg-canvas hover:bg-subtle"}`}>{label}</button>
+      <button title={title} disabled={active} className={`${REVIEW_BTN} ${active ? "border-accent-border bg-accent-bg text-accent" : "border-border bg-canvas hover:bg-subtle"}`}>{label}</button>
     </form>
   );
   return (
     <div className="ml-auto flex items-center gap-1">
-      {button("keep", decision === "fixed" ? "↺ Keep as proposed" : decision === "learned" ? "↺ Use supplier values" : "Keep",
+      {button("keep", decision === "fixed" ? "Keep as proposed" : decision === "learned" ? "Use supplier values" : "Keep",
         decision === "learned" ? "Undo the learned fix: merge the values exactly as the supplier sent them" : "Merge this product with the values as proposed", decision === "keep")}
-      {button("leave_out", "⏸ Leave out", "Hold this product back: it keeps its current values", decision === "left_out")}
+      {button("leave_out", "Leave out", "Hold this product back: it keeps its current values", decision === "left_out")}
     </div>
   );
 }
@@ -425,12 +426,12 @@ function FixForm({ prId, row, suggestion, back }: { prId: number; row: PrRow; su
         {hidden}
         <input name="value" defaultValue={current === null || current === undefined ? "" : String(current)} aria-label={`New value for ${row.attributeKey}`}
           className="w-full min-w-0 rounded-md border border-border px-2 py-0.5 font-mono text-xs" />
-        <button className={`${REVIEW_BTN} border-border bg-canvas hover:bg-subtle`}>✎ Fix</button>
+        <button className={`${REVIEW_BTN} border-border bg-canvas hover:bg-subtle`}>Fix</button>
       </form>
       {suggestion && (
         <form action={fixRowAction} className="flex items-center gap-1 text-xs">
           {hidden}<input type="hidden" name="value" value={String(suggestion.value)} />
-          <button className={`${REVIEW_BTN} border-[#4ac26b66] bg-[#dafbe1] text-success hover:bg-[#aceebb]`}>Use {String(suggestion.value)}</button>
+          <button className={`${REVIEW_BTN} border-success-border bg-success-bg text-success hover:bg-success-border`}>Use {String(suggestion.value)}</button>
           <span className="text-muted">{suggestion.why}</span>
         </form>
       )}
@@ -451,7 +452,7 @@ function StressTest({ report }: { report: FuzzReport }) {
       </p>
 
       {fragile.length ? (
-        <Box title={<span className="text-danger">⚠ Made fragile by this change</span>}>
+        <Box title={<span className="flex items-center gap-1.5 text-danger"><TriangleAlert size={15} aria-hidden />Made fragile by this change</span>}>
           <ul>{fragile.map((sc) => (
             <li key={sc.id} className="border-t border-border px-4 py-3 first:border-t-0">
               <div className="font-semibold">{sc.label} <span className="font-normal text-muted">· {sc.why}</span></div>
@@ -465,7 +466,7 @@ function StressTest({ report }: { report: FuzzReport }) {
           ))}</ul>
         </Box>
       ) : (
-        <div className="rounded-md border border-[#4ac26b66] bg-[#dafbe1] px-4 py-3 text-success">✓ No edge case breaks more products with this change than without it.</div>
+        <Notice tone="success">No edge case breaks more products with this change than without it.</Notice>
       )}
 
       {risk.length > 0 && (
@@ -484,7 +485,7 @@ function StressTest({ report }: { report: FuzzReport }) {
       )}
 
       {pass.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1 text-xs"><span className="text-muted">Passed:</span>{pass.map((sc) => <Badge key={sc.id} tone="success">✓ {sc.label}</Badge>)}</div>
+        <div className="flex flex-wrap items-center gap-1 text-xs"><span className="text-muted">Passed:</span>{pass.map((sc) => <Badge key={sc.id} tone="success"><CircleCheck size={11} aria-hidden />{sc.label}</Badge>)}</div>
       )}
     </div>
   );

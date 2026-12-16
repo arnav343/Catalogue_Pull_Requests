@@ -20,10 +20,10 @@ export function UserSwitcher() {
   }
 
   return (
-    <label className="flex items-center gap-2 text-xs text-white/70">
-      Acting as
+    <label className="flex items-center gap-2 text-xs text-muted"><span className="hidden sm:inline">
+      Acting as</span>
       <select value={user} onChange={(e) => change(e.target.value)}
-        className="rounded-md border border-white/20 bg-[#32383f] px-2 py-1 text-sm text-white">
+        aria-label="Acting as" className="rounded-md border border-border bg-canvas px-2 py-1 text-sm text-fg shadow-card">
         {USERS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
       </select>
     </label>

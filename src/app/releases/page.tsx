@@ -1,14 +1,14 @@
 import Link from "next/link";
+import { CircleCheck } from "lucide-react";
 import { connection } from "next/server";
 import { allReadouts } from "@/lib/readoutService";
 import { loadChannels } from "@/lib/pr/service";
-import { Badge, Box, OptionalBadge, PageHeader } from "@/components/ui";
+import { Badge, Box, ChannelIcon, OptionalBadge, PageHeader } from "@/components/ui";
 import { latestSalesDate } from "@/lib/bisectService";
 import { IntervalBar } from "@/components/IndexChart";
 import { KindBadge } from "../pull-requests/badges";
 import { VERDICT, eur, fmtIso, overallVerdict, pct } from "../pull-requests/[id]/results";
 
-const ICON: Record<string, string> = { marketplace: "🛒", b2b_shop: "🏬", ads: "📣" };
 
 export default async function ReleasesPage() {
   await connection();
@@ -26,7 +26,7 @@ export default async function ReleasesPage() {
     <div>
       <PageHeader title={<span>Release results <OptionalBadge /></span>}
         subtitle="Every merged pull request measured like an experiment: on each channel, the products it changed against comparable untouched products, before and after the release." />
-      {!hasSales && <div className="mb-4 rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
+      {!hasSales && <div className="mb-4 rounded-md border border-attention-border bg-attention-bg px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
 
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
@@ -41,7 +41,7 @@ export default async function ReleasesPage() {
         <Box title={<span>Every release <span className="text-xs font-normal text-muted">effect on the changed products’ revenue, per channel</span></span>}>
           <table className="w-full text-left">
             <thead className="bg-subtle text-xs text-muted">
-              <tr><th className="px-3 py-2 font-semibold">Release</th>{salesChannels.map((c) => <th key={c} className="px-3 py-2 font-semibold">{ICON[c]} {names[c]}</th>)}</tr>
+              <tr><th className="px-3 py-2 font-semibold">Release</th>{salesChannels.map((c) => <th key={c} className="px-3 py-2 font-semibold"><ChannelIcon channel={c} className="mr-1" />{names[c]}</th>)}</tr>
             </thead>
             <tbody>
               {newestFirst.map(({ release, readout, groups }) => (
@@ -79,7 +79,7 @@ export default async function ReleasesPage() {
                     <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
                       <Badge tone="danger">predicted: {e.products} listings rejected on {names[e.channel]}</Badge>
                       <span>measured: <b className="text-danger">{pct(e.lift)}</b> of their revenue</span>
-                      {e.verdict === "hurt" ? <Badge tone="success">✓ confirmed</Badge> : <Badge tone="attention">not confirmed</Badge>}
+                      {e.verdict === "hurt" ? <Badge tone="success"><CircleCheck size={11} aria-hidden />confirmed</Badge> : <Badge tone="attention">not confirmed</Badge>}
                     </div>
                   </li>
                 ))}</ul>
@@ -97,7 +97,7 @@ export default async function ReleasesPage() {
                       <div className="mb-1"><KindBadge kind={k} /></div>
                       {memory.filter((m) => m.kind === k).map((m) => (
                         <div key={m.channel} className="flex items-center gap-2 text-xs">
-                          <span className="w-28 shrink-0 whitespace-nowrap">{ICON[m.channel]} {names[m.channel]}</span>
+                          <span className="w-28 shrink-0 whitespace-nowrap"><ChannelIcon channel={m.channel} className="mr-1" />{names[m.channel]}</span>
                           <IntervalBar lift={m.lift} lo={m.lo} hi={m.hi} tone={m.hi < 0 ? "danger" : m.lo > 0 ? "success" : "muted"} width={110} />
                           <span className="whitespace-nowrap">{pct(m.lift)} <span className="text-muted">· {m.n} release{m.n === 1 ? "" : "s"}</span></span>
                         </div>

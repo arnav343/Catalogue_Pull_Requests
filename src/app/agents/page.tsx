@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { Bot } from "lucide-react";
 import { connection } from "next/server";
 import { listAgentRuns } from "@/lib/agents/fixitService";
-import { Badge, EmptyState, PageHeader, fmtDate } from "@/components/ui";
+import { Badge, EmptyState, PageHeader, btn, fmtDate } from "@/components/ui";
 import { RunStatus } from "./status";
 
 export default async function AgentsPage() {
@@ -11,7 +12,7 @@ export default async function AgentsPage() {
     <div>
       <PageHeader title="Agents" subtitle="AI agents propose changes as pull requests. Our checks verify every proposal, and a person merges it. Each run is logged step by step." />
       {runs.length === 0 ? (
-        <EmptyState title="No agent runs yet">Open <Link className="text-accent hover:underline" href="/channels">Channels</Link> and press <b>🤖 Fix with agent</b> next to a failing rule.</EmptyState>
+        <EmptyState icon={Bot} title="No agent runs yet" action={<Link href="/channels" className={btn("primary")}>Go to Channels</Link>}>Open <Link className="text-accent hover:underline" href="/channels">Channels</Link> and press <b>Fix with agent</b> next to a failing rule.</EmptyState>
       ) : (
         <div className="overflow-hidden rounded-md border border-border">
           {runs.map((r) => (

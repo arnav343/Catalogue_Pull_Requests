@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { connection } from "next/server";
 import { listCategories, listProducts, PAGE_SIZE } from "@/lib/queries/catalogue";
-import { Badge, CommitLink, EmptyState, PageHeader, ProductImage } from "@/components/ui";
+import { Badge, CommitLink, EmptyState, PageHeader, ProductImage, btn } from "@/components/ui";
+import { SearchX } from "lucide-react";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? "";
@@ -21,24 +22,24 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
     <div>
       <PageHeader title="Catalogue" subtitle="Current state of the main branch. Every value comes from a commit." />
       <form className="mb-4 flex flex-wrap gap-2" action="/catalogue">
-        <input name="q" defaultValue={q} placeholder="Search SKU or name…" className="w-64 rounded-md border border-border px-3 py-1.5" />
-        <select name="category" defaultValue={category} className="rounded-md border border-border px-2 py-1.5">
+        <input name="q" aria-label="Search" defaultValue={q} placeholder="Search SKU or name…" className="w-64 rounded-md border border-border px-3 py-1.5" />
+        <select name="category" aria-label="Category" defaultValue={category} className="rounded-md border border-border px-2 py-1.5">
           <option value="">All categories</option>
           {categories.map((c) => <option key={c} value={c}>{c}</option>)}
         </select>
-        <select name="supplier" defaultValue={supplier} className="rounded-md border border-border px-2 py-1.5">
+        <select name="supplier" aria-label="Supplier" defaultValue={supplier} className="rounded-md border border-border px-2 py-1.5">
           <option value="">All suppliers</option>
           {["A", "B", "C"].map((s) => <option key={s} value={s}>Supplier {s}</option>)}
         </select>
-        <button className="rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">Filter</button>
+        <button className="rounded-md border border-border bg-canvas px-3 shadow-card py-1.5 font-medium hover:bg-hover">Filter</button>
         {(q || category || supplier) && <Link href="/catalogue" className="link self-center">Clear</Link>}
         <span className="ml-auto self-center text-muted">{total} products</span>
       </form>
 
       {rows.length === 0 ? (
-        <EmptyState title="No products match these filters"><Link href="/catalogue" className="link">Show all products</Link></EmptyState>
+        <EmptyState icon={SearchX} title="No products match these filters" action={<Link href="/catalogue" className={btn("secondary")}>Show all products</Link>}>Try a shorter search or another category.</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-md border border-border">
+        <div className="overflow-x-auto rounded-lg border border-border bg-canvas shadow-card">
           <table className="w-full text-left">
             <thead className="bg-subtle text-xs text-muted">
               <tr>{["", "SKU", "Name", "Category", "Colour", "List price", "Stock", "Supplier", "Manual fixes", "Last commit"].map((h) => <th key={h} className="px-3 py-2 font-semibold">{h}</th>)}</tr>
@@ -49,10 +50,10 @@ export default async function CataloguePage({ searchParams }: { searchParams: Se
                   <td className="py-1 pl-3"><Link href={`/catalogue/${r.sku}`}><ProductImage src={r.image} alt={r.name ?? r.sku} size={36} /></Link></td>
                   <td className="whitespace-nowrap px-3 py-2 font-mono"><Link href={`/catalogue/${r.sku}`} className="link">{r.sku}</Link></td>
                   <td className="max-w-sm truncate px-3 py-2" title={r.name ?? ""}>{r.name}</td>
-                  <td className="px-3 py-2 text-muted">{r.category}</td>
+                  <td className="max-w-[14rem] truncate whitespace-nowrap px-3 py-2 text-muted" title={r.category ?? ""}>{r.category?.split(/\s*[>/]\s*/).at(-1)}</td>
                   <td className="px-3 py-2">{r.colour}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{r.list_price?.toFixed(2)}</td>
-                  <td className="px-3 py-2">{r.stock && <Badge tone={STOCK_TONE[r.stock as keyof typeof STOCK_TONE] ?? "neutral"}>{r.stock.replace("_", " ")}</Badge>}</td>
+                  <td className="px-3 py-2">{r.stock && <Badge tone={STOCK_TONE[r.stock as keyof typeof STOCK_TONE] ?? "neutral"}>{r.stock.replaceAll("_", " ")}</Badge>}</td>
                   <td className="px-3 py-2">{r.supplier}</td>
                   <td className="px-3 py-2">{r.manual_fields > 0 ? <Badge tone="success">{r.manual_fields}</Badge> : <span className="text-muted">—</span>}</td>
                   <td className="px-3 py-2"><CommitLink id={r.last_commit_id} /></td>

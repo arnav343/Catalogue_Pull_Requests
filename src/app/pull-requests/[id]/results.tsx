@@ -1,12 +1,12 @@
 // "Results" tab of a merged pull request (what the release did to sales) and the revenue-at-risk box of an open one.
 import Link from "next/link";
+import { ChartLine, CircleCheck, Euro, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
 import type { Impact } from "@/lib/pr/impact";
 import type { ChannelRisk, ReleaseReadout } from "@/lib/readoutService";
 import { CLEARED_BAND, MIN_SALE_DAYS, MIN_VERDICT_DAYS, type ChannelReadout, type Readout, type Verdict } from "@/lib/readout";
-import { Badge, Box, EmptyState } from "@/components/ui";
+import { Badge, Box, ChannelIcon, EmptyState } from "@/components/ui";
 import { IndexChart, IntervalBar } from "@/components/IndexChart";
 
-const ICON: Record<string, string> = { marketplace: "🛒", b2b_shop: "🏬", ads: "📣" };
 
 export const VERDICT: Record<Verdict, { label: string; tone: "danger" | "success" | "neutral" | "attention" }> = {
   hurt: { label: "Hurt sales", tone: "danger" },
@@ -49,16 +49,16 @@ function prediction(impact: Impact, key: string) {
 
 function PredictionCheck({ predictedLoss, verdict }: { predictedLoss: boolean; verdict: Verdict }) {
   if (verdict === "too_early" || verdict === "no_data") return null;
-  if (predictedLoss && verdict === "hurt") return <Badge tone="success">✓ prediction confirmed</Badge>;
+  if (predictedLoss && verdict === "hurt") return <Badge tone="success"><CircleCheck size={11} aria-hidden />prediction confirmed</Badge>;
   if (predictedLoss) return <Badge tone="attention">predicted loss not seen</Badge>;
-  if (verdict === "hurt") return <Badge tone="attention">⚠ loss not predicted</Badge>;
+  if (verdict === "hurt") return <Badge tone="attention"><TriangleAlert size={11} aria-hidden />loss not predicted</Badge>;
   return null;
 }
 
 export function ResultsTab({ prId, data, impact: preview, names, selected }: {
   prId: number; data: ReleaseReadout | null; impact: Impact; names: Record<string, string>; selected: string;
 }) {
-  if (!data) return <EmptyState title="No results yet">Results appear once the pull request is merged and published as a release.</EmptyState>;
+  if (!data) return <EmptyState icon={ChartLine} title="No results yet">Results appear once the pull request is merged and published as a release.</EmptyState>;
   // the prediction is what the preview said when the PR was merged, not a preview recomputed with today's channel rules
   const stored = data.release.impactSummary?.rejectedByChannel;
   const impact: Impact = stored ? { ...preview, channels: preview.channels.map((c) => ({ ...c, listingsRejected: stored[c.key] ?? [] })) } : preview;
@@ -67,7 +67,7 @@ export function ResultsTab({ prId, data, impact: preview, names, selected }: {
   const { verdict, channel: main } = overallVerdict(r);
   const sel = r.channels.find((c) => c.channel === selected) ?? main ?? r.channels[0];
   const others = r.channels.filter((c) => c !== main);
-  const name = (k: string) => `${ICON[k] ?? ""} ${names[k] ?? k}`;
+  const name = (k: string) => ` ${names[k] ?? k}`;
 
   return (
     <div className="space-y-4">
@@ -84,7 +84,7 @@ export function ResultsTab({ prId, data, impact: preview, names, selected }: {
               const p = prediction(impact, c.channel);
               const v = VERDICT[c.verdict];
               return (
-                <tr key={c.channel} className={`border-t border-border ${c === sel ? "bg-[#f6f8fa]" : ""}`}>
+                <tr key={c.channel} className={`border-t border-border ${c === sel ? "bg-subtle" : ""}`}>
                   <td className="px-3 py-2"><Link className="link" href={`/pull-requests/${prId}?tab=results&rch=${c.channel}`}>{name(c.channel)}</Link></td>
                   <td className="px-3 py-2">{p.tone === "danger" ? <Badge tone="danger">{p.text}</Badge> : <span className="text-muted">{p.text}</span>}</td>
                   <td className="px-3 py-2 whitespace-nowrap">{e ? <><b className={c.verdict === "hurt" ? "text-danger" : c.verdict === "helped" ? "text-success" : ""}>{pct(e.lift)}</b> <span className="text-xs text-muted">({range(e.lo, e.hi)})</span></> : <span className="text-muted">—</span>}</td>
@@ -104,8 +104,8 @@ export function ResultsTab({ prId, data, impact: preview, names, selected }: {
           <div className="p-3">
             <IndexChart series={sel.series} releaseDate={r.releaseDate} />
             <div className="mt-1 flex flex-wrap gap-4 text-xs text-muted">
-              <span><span className="mr-1 inline-block h-0.5 w-5 bg-[#0969da] align-middle" />{groups.treated.length} products changed by #{prId}</span>
-              <span><span className="mr-1 inline-block h-0 w-5 border-t-2 border-dashed border-[#8c959f] align-middle" />{groups.control.length} comparable untouched products ({groups.scope})</span>
+              <span><span className="mr-1 inline-block h-0.5 w-5 bg-accent align-middle" />{groups.treated.length} products changed by #{prId}</span>
+              <span><span className="mr-1 inline-block h-0 w-5 border-t-2 border-dashed border-faint align-middle" />{groups.control.length} comparable untouched products ({groups.scope})</span>
               <span className="ml-auto">Channel: {r.channels.map((c) => <Link key={c.channel} className={`ml-2 ${c === sel ? "font-semibold text-fg" : "link"}`} href={`/pull-requests/${prId}?tab=results&rch=${c.channel}`}>{names[c.channel] ?? c.channel}</Link>)}</span>
             </div>
           </div>
@@ -123,7 +123,7 @@ export function ResultsTab({ prId, data, impact: preview, names, selected }: {
                   <td className="px-3 py-1.5 font-semibold">{w.effect ? pct(w.effect.lift) : "—"}</td>
                   <td className="px-3 py-1.5 text-muted">{w.effect ? range(w.effect.lo, w.effect.hi) : "—"}</td>
                   <td className="px-3 py-1.5">{w.effect ? `${eur(w.effect.perDay)}/day` : "—"}</td>
-                  <td className="px-3 py-1.5">{w.placebo ? (w.placebo.passed ? <Badge tone="success">✓ passed</Badge> : <Badge tone="danger">failed</Badge>) : <span className="text-xs text-muted">not enough history</span>}</td>
+                  <td className="px-3 py-1.5">{w.placebo ? (w.placebo.passed ? <Badge tone="success"><CircleCheck size={11} aria-hidden />passed</Badge> : <Badge tone="danger">failed</Badge>) : <span className="text-xs text-muted">not enough history</span>}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -165,7 +165,7 @@ export function ResultsTab({ prId, data, impact: preview, names, selected }: {
 export const fmtIso = (iso: string) => (iso ? new Date(iso + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "—");
 
 function Check({ ok, children }: { ok: boolean; children: React.ReactNode }) {
-  return <li className="flex gap-2"><span className={ok ? "text-success" : "text-attention"}>{ok ? "✓" : "!"}</span><span>{children}</span></li>;
+  return <li className="flex gap-2"><span className={`mt-0.5 ${ok ? "text-success" : "text-attention"}`}>{ok ? <CircleCheck size={14} aria-hidden /> : <TriangleAlert size={14} aria-hidden />}</span><span>{children}</span></li>;
 }
 
 function Banner({ r, verdict, main, others, name, treated, scope, impact }: {
@@ -177,30 +177,30 @@ function Banner({ r, verdict, main, others, name, treated, scope, impact }: {
     const p = prediction(impact, main.channel);
     const hurt = verdict === "hurt";
     return (
-      <div className={`rounded-md border px-4 py-3 ${hurt ? "border-[#ff818266] bg-[#ffebe9]" : "border-[#4ac26b66] bg-[#dafbe1]"}`}>
+      <div className={`rounded-md border px-4 py-3 ${hurt ? "border-danger-border bg-danger-bg" : "border-success-border bg-success-bg"}`}>
         <div className="text-base font-semibold">
-          {hurt ? "📉" : "📈"} This release {hurt ? "cut" : "raised"} {name(main.channel).trim()} revenue of the {treated} changed products by {pctAbs(e.lift)}
+          {hurt ? <TrendingDown size={16} className="mr-1 inline align-[-3px] text-danger" aria-hidden /> : <TrendingUp size={16} className="mr-1 inline align-[-3px] text-success" aria-hidden />}This release {hurt ? "cut" : "raised"} {name(main.channel).trim()} revenue of the {treated} changed products by {pctAbs(e.lift)}
           <span className="font-normal"> (interval {range(e.lo, e.hi)})</span>
         </div>
         <p className="mt-1">
           About <b>{eur(Math.abs(e.perDay))} a day</b> {hurt ? "lost" : "gained"} ({eur(Math.abs(e.perDay) * main.headline!.days)} over {main.headline!.days} days)
           {main.scopeShare !== null && <>, {pctAbs(main.scopeShare)} of {scope} revenue on {name(main.channel).trim()}</>}. {otherText}
         </p>
-        {p.rejected > 0 && hurt && <p className="mt-1">✓ The impact preview predicted this before merge: <b>{p.text}</b> on {name(main.channel).trim()}.</p>}
-        {!p.rejected && hurt && <p className="mt-1">⚠ The impact preview did not predict a loss on this channel: the cause is outside the channel rules (price, stock, content).</p>}
+        {p.rejected > 0 && hurt && <p className="mt-1">The impact preview predicted this before merge: <b>{p.text}</b> on {name(main.channel).trim()}.</p>}
+        {!p.rejected && hurt && <p className="mt-1">The impact preview did not predict a loss on this channel: the cause is outside the channel rules (price, stock, content).</p>}
       </div>
     );
   }
   if (verdict === "too_early") {
     return (
-      <div className="rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-3">
+      <div className="rounded-md border border-attention-border bg-attention-bg px-4 py-3">
         <div className="font-semibold">⏳ Waiting for sales after this release</div>
         <p className="mt-1">{main?.reason} Sales data runs to {fmtIso(r.dataTo)}; this release was published {fmtIso(r.releaseDate)}.</p>
       </div>
     );
   }
   if (verdict === "cleared") {
-    return <div className="rounded-md border border-[#4ac26b66] bg-[#dafbe1] px-4 py-3"><div className="font-semibold">✓ No loss on any channel</div><p className="mt-1">Every channel rules out a revenue loss bigger than {CLEARED_BAND * 100}% on the {treated} changed products.</p></div>;
+    return <div className="rounded-md border border-success-border bg-success-bg px-4 py-3"><div className="flex items-center gap-1.5 font-semibold"><CircleCheck size={15} className="text-success" aria-hidden />No loss on any channel</div><p className="mt-1">Every channel rules out a revenue loss bigger than {CLEARED_BAND * 100}% on the {treated} changed products.</p></div>;
   }
   if (verdict === "no_data") return <div className="rounded-md border border-border bg-subtle px-4 py-3"><div className="font-semibold">No measurement possible</div><p className="mt-1">{main?.reason}</p></div>;
   return (
@@ -219,12 +219,12 @@ export function RevenueAtRisk({ risks, names, dataTo }: { risks: ChannelRisk[]; 
   const ev = risks[0].evidence;
   const loss = risks[0].lossShare;
   return (
-    <Box title={<span>💶 Revenue at risk if merged <span className="text-xs font-normal text-muted">next 28 days, from the last 28 days of sales (to {fmtIso(dataTo)})</span></span>}>
+    <Box title={<span><Euro size={15} className="mr-1 inline align-[-2px] text-muted" aria-hidden />Revenue at risk if merged <span className="text-xs font-normal text-muted">next 28 days, from the last 28 days of sales (to {fmtIso(dataTo)})</span></span>}>
       <div className="space-y-2 p-4">
         <div className="text-xl font-semibold text-danger">{eur(total.expected)} <span className="text-sm font-normal text-muted">range {eur(total.low)} – {eur(total.high)}</span></div>
         <ul className="space-y-1">
           {risks.map((r) => (
-            <li key={r.channel}>{ICON[r.channel]} <b>{names[r.channel] ?? r.channel}</b>: {r.products} listing{r.products === 1 ? "" : "s"} would be rejected. These products made {eur(r.baseline)} there in the last 28 days; expected loss {eur(r.expected)} ({eur(r.low)} – {eur(r.high)}).</li>
+            <li key={r.channel}><ChannelIcon channel={r.channel} className="mr-1" /><b>{names[r.channel] ?? r.channel}</b>: {r.products} listing{r.products === 1 ? "" : "s"} would be rejected. These products made {eur(r.baseline)} there in the last 28 days; expected loss {eur(r.expected)} ({eur(r.low)} – {eur(r.high)}).</li>
           ))}
         </ul>
         <p className="text-xs text-muted">

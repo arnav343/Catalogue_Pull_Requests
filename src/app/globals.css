@@ -1,20 +1,49 @@
 @import "tailwindcss";
 
-/* GitHub-inspired light palette */
+/* Design tokens. One accent (indigo) for links, focus and selection; green and red only for real success and failure. */
 @theme {
   --color-canvas: #ffffff;
-  --color-subtle: #f6f8fa;
-  --color-border: #d0d7de;
-  --color-fg: #1f2328;
-  --color-muted: #59636e;
-  --color-accent: #0969da;
+  --color-subtle: #f7f8fa;
+  --color-hover: #eef0f3;
+  --color-border: #e1e4e8;
+  --color-border-strong: #c9ced6;
+  --color-fg: #1b1f24;
+  --color-muted: #5e6672;
+  --color-faint: #8c939d;
+
+  --color-accent: #3451d1;
+  --color-accent-hover: #2a43b5;
+  --color-accent-bg: #eef1fd;
+  --color-accent-border: #c5cef5;
+  --color-accent-soft: #a9b8f2;
+
+  --color-primary: #1b1f24;
+  --color-primary-hover: #3a414b;
+
   --color-success: #1a7f37;
+  --color-success-strong: #1f883d;
+  --color-success-bg: #e9f6ed;
+  --color-success-border: #b3dfc0;
   --color-danger: #cf222e;
-  --color-attention: #9a6700;
-  --color-add-bg: #dafbe1;
-  --color-del-bg: #ffebe9;
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  --color-danger-bg: #fdefef;
+  --color-danger-border: #f3c1c4;
+  --color-attention: #8a5d00;
+  --color-attention-strong: #d4a72c;
+  --color-attention-bg: #fdf6dc;
+  --color-attention-border: #ead68d;
+
+  /* diff rows */
+  --color-add-bg: #e6f6ea;
+  --color-del-bg: #fdecec;
+
+  --color-code-bg: #11161d;
+  --color-code-fg: #e6edf3;
+
+  --shadow-card: 0 1px 2px rgb(16 24 40 / 0.05);
+  --shadow-pop: 0 4px 16px rgb(16 24 40 / 0.08), 0 1px 3px rgb(16 24 40 / 0.06);
+
+  --font-sans: "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", "Cascadia Mono", Menlo, Consolas, "Liberation Mono", monospace;
 }
 
 body {
@@ -22,7 +51,27 @@ body {
   color: var(--color-fg);
   font-family: var(--font-sans);
   font-size: 14px;
+  line-height: 1.5;
 }
 
-a.link { color: var(--color-accent); }
-a.link:hover { text-decoration: underline; }
+/* in the base layer so any utility class on an element can override them */
+@layer base {
+  /* numbers line up in every table and stat */
+  table, .tabular { font-variant-numeric: tabular-nums; }
+
+  a.link { color: var(--color-accent); text-underline-offset: 2px; }
+  a.link:hover { text-decoration: underline; }
+
+  /* visible keyboard focus everywhere, never on mouse click */
+  :where(a, button, input, select, textarea, summary):focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+
+  button:disabled { cursor: not-allowed; }
+
+  input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"]), select, textarea {
+    background-color: var(--color-canvas);
+  }
+}

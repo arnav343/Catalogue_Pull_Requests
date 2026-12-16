@@ -1,8 +1,9 @@
 import Link from "next/link";
+import { Pencil } from "lucide-react";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { getProduct, type ProductProposal } from "@/lib/queries/catalogue";
-import { AuthorTypeBadge, Badge, Box, CommitLink, PageHeader, ProductImage, ProvenanceBadge, ValueView, fmtDate } from "@/components/ui";
+import { AuthorTypeBadge, Badge, Box, CommitLink, FieldName, PageHeader, btn, ProductImage, ProvenanceBadge, ValueView, fmtDate } from "@/components/ui";
 import { feedKey, formatValue } from "@/lib/values";
 import { loadChannels } from "@/lib/pr/service";
 import { render } from "@/lib/channels/engine";
@@ -26,7 +27,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
       <p className="mb-2 text-muted"><Link href="/catalogue" className="link">Catalogue</Link> / {product.sku}</p>
       <PageHeader title={<span className="flex items-center gap-3"><ProductImage src={image} alt={formatValue(name?.value)} size={72} /><span>{formatValue(name?.value)} <span className="font-mono font-normal text-muted">{product.sku}</span>{!live && <span className="ml-2 align-middle"><Badge tone="attention">{proposal?.status === "open" ? "proposed · not live" : "not live"}</Badge></span>}</span></span>}
         subtitle={live ? `Supplier ${product.supplier} · ${fields.length} field values · ${fields.filter((f) => f.provenance === "manual").length} manual fixes` : `Supplier ${product.supplier} · new product, not on main`}
-        actions={live && <Link href={`/catalogue/${encodeURIComponent(product.sku)}/edit`} className="inline-block rounded-md border border-border bg-subtle px-3 py-1.5 font-medium hover:bg-[#eaeef2]">✎ Edit</Link>} />
+        actions={live && <Link href={`/catalogue/${encodeURIComponent(product.sku)}/edit`} className={btn("secondary")}><Pencil size={14} aria-hidden />Edit</Link>} />
 
       {!live && <ProposedNotice sku={product.sku} proposal={proposal} />}
       {!live ? <ProposedProduct proposal={proposal} outputs={outputs} /> : (
@@ -59,7 +60,7 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
                 <summary className="cursor-pointer px-4 py-2 font-medium">{o.name}</summary>
                 <table className="mb-2 w-full text-xs"><tbody>
                   {Object.entries(o.record.fields).map(([k, v]) => (
-                    <tr key={k}><td className="w-28 px-4 py-0.5 text-muted">{k}</td>
+                    <tr key={k}><td className="w-32 px-4 py-0.5 text-muted"><FieldName k={k} /></td>
                       <td className="px-2 py-0.5 font-mono break-all"><Link className="hover:text-accent hover:underline" href={`/catalogue/${product.sku}/blame?channel=${o.key}&field=${k}`}><ValueView field={k} value={v} size={28} /></Link></td></tr>
                   ))}
                 </tbody></table>
@@ -86,10 +87,10 @@ export default async function ProductPage({ params }: { params: Promise<{ sku: s
 }
 
 function ProposedNotice({ sku, proposal }: { sku: string; proposal: ProductProposal | null }) {
-  if (!proposal) return <div className="mb-4 rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-3">{sku} has no values on main and no pull request proposes it.</div>;
+  if (!proposal) return <div className="mb-4 rounded-md border border-attention-border bg-attention-bg px-4 py-3">{sku} has no values on main and no pull request proposes it.</div>;
   const link = <Link className="link" href={`/pull-requests/${proposal.prId}?tab=files`}>pull request #{proposal.prId}</Link>;
   return (
-    <div className="mb-4 rounded-md border border-[#d4a72c66] bg-[#fff8c5] px-4 py-3">
+    <div className="mb-4 rounded-md border border-attention-border bg-attention-bg px-4 py-3">
       {proposal.status === "open" && <><b>New product, not live yet.</b> {sku} is proposed by {link} ({proposal.title}). Nothing is published until that pull request is merged; the values below are what it would get.</>}
       {proposal.status === "rejected" && <><b>Not in the catalogue.</b> {sku} was proposed by {link}, which was rejected; the product was never published. Its record is kept for the pull request&apos;s history.</>}
       {proposal.status === "merged" && <><b>Merged without this product.</b> {link} was merged, but this product was left out, so it is not on main. The values below are what was proposed.</>}
@@ -120,7 +121,7 @@ function ProposedProduct({ proposal, outputs }: { proposal: ProductProposal | nu
             <details key={o.key} open={o.key === "pdf_catalogue"}>
               <summary className="cursor-pointer px-4 py-2 font-medium">{o.name}</summary>
               <table className="mb-2 w-full text-xs"><tbody>
-                {Object.entries(o.record.fields).map(([k, v]) => <tr key={k}><td className="w-28 px-4 py-0.5 text-muted">{k}</td><td className="px-2 py-0.5 font-mono break-all"><ValueView field={k} value={v} size={28} /></td></tr>)}
+                {Object.entries(o.record.fields).map(([k, v]) => <tr key={k}><td className="w-32 px-4 py-0.5 text-muted"><FieldName k={k} /></td><td className="px-2 py-0.5 font-mono break-all"><ValueView field={k} value={v} size={28} /></td></tr>)}
               </tbody></table>
             </details>
           ))}
