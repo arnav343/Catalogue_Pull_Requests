@@ -1,9 +1,18 @@
 # Catalogue Pull Requests
 
-**GitHub for product data.** Every catalogue change is a commit, reviewed as a pull request with a per-channel
-impact preview before it is published; supplier feeds are merged three ways so manual fixes survive; bisect finds
-the release behind a sales drop (or the channel rule change, when it was not us); blame traces a wrong value back to
-the commit that introduced it.
+**GitHub for product data.** Every catalogue change is a commit, and nothing reaches a sales channel until someone
+reviews and merges it.
+
+- **Review before publishing.** Price rules, CSV imports and category remaps open a pull request that shows, per
+  channel, which listings would be rejected. Fix, leave out or keep each product, then merge.
+- **Supplier feeds merge three ways**, so an import never silently overwrites a manual fix.
+- **Find and undo damage.** Bisect finds the release behind a sales drop (or the channel rule change, when it was not
+  us), blame traces a wrong value to the commit that introduced it, and revert undoes a merge.
+- **AI proposes, checks verify, a person merges.** A Fix-it agent, a merge copilot and learned fixes only propose
+  changes for review; none of them can merge.
+
+**Stack:** Next.js 16, React 19, Tailwind CSS 4, PostgreSQL 16 with Drizzle ORM, Anthropic SDK (optional), three.js
+for the product tour, Vitest. **Licence:** [MIT](LICENSE).
 
 - 5-minute walkthrough: [docs/demo-script.md](docs/demo-script.md)
 - Planted demo incidents and their IDs: [docs/demo-data.md](docs/demo-data.md)
@@ -22,8 +31,8 @@ npm test        # 157 tests: core logic + a database replay test (skipped if Pos
 ```
 
 For a demo, use the production build: `npm run build && npm start` (pages load in about 1 s; dev mode takes several
-seconds per page). Run `npm run db:seed` before every demo run: the demo changes the data, and the PR numbers in
-[docs/demo-script.md](docs/demo-script.md) assume a fresh seed.
+seconds per page). Run `npm run db:seed` before every demo run: it resets the database, the demo changes the data, and
+the PR numbers in [docs/demo-script.md](docs/demo-script.md) assume a fresh seed.
 
 If `npm run setup` fails with *container name "/cpr-postgres" is already in use*, an earlier copy of this project
 has a database container: remove it with `docker rm -f cpr-postgres` (or stop it and keep it), then run setup again.
@@ -38,8 +47,6 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | `LLM_MODEL` | `claude-opus-5-5` | Model for explanations |
 | `SALES_API_TOKEN` | unset → API open | Token for the daily sales data API (`Authorization: Bearer …`); set it outside a local demo |
 
-`npm run db:seed` resets the database to the seeded state at any time (e.g. before a demo).
-
 ## Features
 
 | Area | What it does | Where |
@@ -47,22 +54,23 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Pull requests | Create from a CSV import, price rule, category remap or enum value rename; nothing is published until merged | `/pull-requests/new` |
 | Single product edit | Edit any field of one product (all languages) in a form; changed fields highlighted, warning if an open PR already changes the field; creates a `manual_edit` PR that goes through the same preview and merge. Merged edits count as manual fixes, so supplier merges protect them | product page → *Edit*, or `/pull-requests/new` |
 | Impact preview | Per channel: new/fixed errors, listings rejected or restored, filters that go empty; product-by-product diff with channel output before → after; merge, reject, or merge without the breaking products | `/pull-requests/[id]` |
-| Per-product review | On *Products changed*, each breaking product gets **Keep**, **Leave out** or **Fix**. Fix replaces the proposed value of one field (e.g. fix 8 of 18 price changes, leave out 10); a suggested value is offered when the broken rule has a mechanical fix (price at the minimum advertised price, within a range, text shortened to the limit) and is checked against that rule first. The impact preview re-checks every fixed value; *Your review* in the merge panel counts fixed, left out and still breaking. The merged PR shows "N values fixed in review, M changes held back" (`pr/review.ts`) | `/pull-requests/[id]?tab=files&breaking=1` |
-| Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`src/lib/fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
+| Per-product review | On *Products changed*, each breaking product gets **Keep**, **Leave out** or **Fix**. Fix replaces the proposed value of one field (e.g. fix 8 of 18 price changes, leave out 10); a suggested value is offered when the broken rule has a mechanical fix (price at the minimum advertised price, within a range, text shortened to the limit) and is checked against that rule first. **Apply all suggested fixes** applies every suggestion at once, through the same per-field fix. The impact preview re-checks every fixed value; *Your review* in the merge panel counts fixed, left out and still breaking. The merged PR shows "N values fixed in review, M changes held back" (`pr/review.ts`) | `/pull-requests/[id]?tab=files&breaking=1` |
+| Stress test (fuzzer) | Realistic edge cases of the changed products (MAP +5/10%, a promotion, 160-character names, long descriptions, missing GTIN/images/translations, a new sub-category, ...) run through every channel with and without the PR; shows which edge cases the PR makes fragile vs. general channel requirements. Deterministic, a few ms (`fuzz.ts`) | `/pull-requests/[id]?tab=stress` |
 | Supplier merge | Three-way merge (previous feed / new feed / main). Conflicts side by side with bulk rules; manual fixes are never overwritten silently; new SKUs added, missing SKUs only flagged. When a new feed sends exactly a value the team fixed by hand, it is reported as **"supplier caught up with your fix"** | `/supplier-feeds` |
-| Learned fixes (Fix Replay) | Learns the team's recurring hand fixes of supplier data from the history: a change by a person to a value a supplier or an import wrote, repeated on 3+ products of one supplier (add a suffix, a prefix, replace words, or map one exact value), becomes a pattern with its evidence ("learned from Anna's PR #22"). Numbers and "set everything to X" changes are product facts and never generalised; fixes from PRs that were reverted, got listings rejected or were named by bisect are never learned. Each pattern shows its check against every channel's rules before you turn it on (the name suffixes would push 107 marketplace titles over 60 characters). Turned on, it fixes incoming values in every new supplier feed PR (a ✨ learned fix the reviewer can undo per product) and can fix existing products in one `learned_fix` PR. It only proposes; nothing changes without a merge (`learn/fixMiner.ts`, `learn/service.ts`) | `/learned-fixes` |
+| Learned fixes (Fix Replay) | Learns the team's recurring hand fixes of supplier data: the same text edit or value mapping on 3+ products of one supplier becomes a pattern, with its evidence ("learned from Anna's PR #22"). Numbers are product facts and never generalised; fixes from reverted or harmful PRs are never learned. Each pattern is checked against every channel's rules before you turn it on. Turned on, it fixes incoming values in new supplier feed PRs (a *learned fix* the reviewer can undo per product) and can fix existing products in one PR. It only proposes (`learn/fixMiner.ts`, `learn/service.ts`) | `/learned-fixes` |
 | Channel contracts | Each channel's rules are a versioned contract, exportable as **ODCS v3.2** JSON (Open Data Contract Standard). When a channel announces a rule change, record it as a proposal: every change is classified (tightens / loosens, breaking for us or not, rule IDs after datacontract-cli's model) and the page lists exactly which listings it would reject on today's catalogue, before it takes effect. Accept makes it the channel's rules; history shows what each version rejected (`contracts.ts`) | `/channels/[key]/contract` |
 | Revert | Every merged PR has *Revert*: opens a new PR restoring the values from before the merge, with its own impact preview. Fields changed again since are left alone (listed in the PR description); an already-open revert is reused | `/pull-requests/[id]` (merged) |
-| Release results | Every merged PR measured like an experiment: per channel, the products it changed against comparable untouched products in the same category, before vs after (difference-in-differences on revenue, delta-method intervals with Student's t, adjusted for 3 channels). A verdict needs 14 days of sales, and *hurt* or *helped* also needs a passed placebo test; it is set next to what the impact preview predicted. *Release results* lists every release, a prediction check and a release memory (typical effect per kind of change, random-effects pooled). Open PRs that would reject listings show **revenue at risk**, priced from what rejected listings cost before (`readout.ts`) | PR → *Results* tab, `/releases` |
+| Release results | Every merged PR measured like an experiment: changed products against comparable untouched ones, before vs after (difference-in-differences on revenue). A verdict needs 14 days of sales, and *hurt* or *helped* also needs a passed placebo test; it is set next to what the impact preview predicted. Open PRs that would reject listings show **revenue at risk**, priced from what rejected listings cost before (`readout.ts`) | PR → *Results* tab, `/releases` |
 | Bisect | Change-point detection + difference-in-differences ranking of releases + git-bisect view; one-click revert PR for the culprit. **Two timelines**: channel contract changes are candidates next to our releases, so when the channel changed its rules the answer is "not us" (with the rejected listings and Fix-it) instead of a wrong revert | `/bisect` |
 | Blame | From any channel output value to its source attribute, the commit that introduced it, and every field that copied it; field history timeline | product page → *Channel outputs* |
-| Without vs with | A red/green box on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
+| Without vs with | A two-column panel on PRs, bisect and blame: what the change would have done unreviewed (or a plain supplier import, or a manual search) next to what happened instead. Shown only when review changed the outcome; numbers come from the impact preview (`pr/contrast.ts`) | PR, bisect and blame pages |
 | Product images | Every product has a main photo (`image_url`, a normal versioned field): thumbnails in the catalogue, PR diffs and supplier conflicts show old vs new picture, the edit form previews a new URL | catalogue, product page, PRs |
-| Merge copilot (AI) | On a supplier-feed PR's conflicts tab, **🤖 Suggest resolutions** proposes a resolution per conflict: keep ours when the supplier only changed formatting, a merged text that keeps the team's wording and adds the supplier's new facts (checked: no invented numbers, the team's numbers kept, channel limits, impact preview), and decisions learned from earlier feeds (memory). Never suggests overwriting a manual fix; nothing is applied until a person accepts | supplier-feed PR → *Conflicts* |
-| Fix-it agent (AI) | On `/channels`, **🤖 Fix with agent** next to a failing rule. The agent diagnoses it: text it can rewrite (it proposes, our checks verify length, kept facts and the impact preview, and only then can it open a PR), failures caused by an earlier PR (blame → recommends a revert), or data only the supplier has (drafts a request, never invents values). It never changes the team's manual fixes and cannot merge. Every step is logged | `/channels`, `/agents` |
-| Daily sales data (optional) | Everything that prevents damage works on product data and channel rules alone; daily sales add revenue at risk, release results and bisect (grouped as *Add-ons · need daily sales data* in the menu). The page shows what is connected per channel, what sales data unlocks, and the fallbacks when a client will not share revenue. Send rows with **`POST /api/sales`** (JSON `{"rows":[{date, sku, channel, units, revenue, rank?}]}` or CSV), or upload a CSV; a batch is all-or-nothing, and re-sending a day updates the rows you send (rows not re-sent are kept). `GET /api/sales` returns the status (`sales/ingest.ts`, `sales/service.ts`) | `/sales-data` |
+| Merge copilot (AI) | On a supplier-feed PR's conflicts tab, **Suggest resolutions** proposes a resolution per conflict: keep ours when the supplier only changed formatting, a merged text that keeps the team's wording and adds the supplier's new facts (checked: no invented numbers, the team's numbers kept, channel limits, impact preview), and decisions learned from earlier feeds (memory). Never suggests overwriting a manual fix; nothing is applied until a person accepts | supplier-feed PR → *Conflicts* |
+| Fix-it agent (AI) | On `/channels`, **Fix with agent** next to a failing rule. The agent diagnoses it: text it can rewrite (it proposes, our checks verify length, kept facts and the impact preview, and only then can it open a PR), failures caused by an earlier PR (blame → recommends a revert), or data only the supplier has (drafts a request, never invents values). It never changes the team's manual fixes and cannot merge. Every step is logged | `/channels`, `/agents` |
+| Daily sales data (optional) | Everything that prevents damage works on product data and channel rules alone; daily sales add revenue at risk, release results and bisect (*Add-ons · need daily sales data* in the menu). Send rows with **`POST /api/sales`** (JSON `{"rows":[{date, sku, channel, units, revenue, rank?}]}` or CSV) or upload a CSV; a batch is all-or-nothing, and re-sending a row for the same day, product and channel updates it. `GET /api/sales` returns the status (`sales/ingest.ts`, `sales/service.ts`) | `/sales-data` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
+| Search (Ctrl+K) | A command palette on every page: type a SKU, product name, PR number or page and press Enter; also opens the forms for new pull requests. Read only (`GET /api/search`) | any page |
 
 ## How it works
 

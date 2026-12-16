@@ -14,8 +14,8 @@ PR numbers below assume this order on a fresh seed (the seeded history is PRs #1
 
 ---
 
-**Tip:** every incident page has a red/green *Without … / With …* box at the top. Read it out: it is the
-one-sentence value of each step.
+**Tip:** every incident page has a *Without … / With …* panel at the top. Read it out: it is the
+one-sentence value of each step. To jump anywhere fast, press **Ctrl+K** and type a SKU, a PR number or a page name.
 
 ## 0:00 — The idea (20 s)
 
@@ -43,6 +43,9 @@ sources (supplier / manual / rule / import) and the last commit per field.
    Above the summary: **Revenue at risk if merged: €6,386** (range €5,049 – €7,578) over the next 28 days: what these
    18 products made on Shopping ads, priced with what rejected listings cost before (PR #28: −100%).
 4. Click **Leave out 18 breaking products and merge the rest**: 22 products get the discount, one commit, one release.
+   *(Alternative, +15 s)* On **Products changed**, press **Apply all 18 suggested fixes**: each breaking price is set to
+   the minimum advertised price instead, *Your review* shows **18 fixed, 0 breaking**, and **Approve & merge** gives
+   all 40 products the discount without a rejected listing.
 
 ## 1:50 — Incident 1: supplier feed vs the team's manual fixes (60 s)
 
@@ -54,7 +57,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
    fix) → badge **manual fixes overwritten = 0**.
 4. **Merge anyway (5 breaking)**, confirm (the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
    which is worth a follow-up with the supplier). The 3 missing SKUs are flagged, never deleted.
-5. *(+10 s)* Supplier C's v2 shows **✓ supplier caught up with 3 of your fixes**: the feed now sends the titles the
+5. *(+10 s)* Supplier C's v2 shows **supplier caught up with 3 of your fixes**: the feed now sends the titles the
    team corrected by hand, so there is nothing to merge, and you can tell the supplier the issue is resolved.
 
 ## 2:50 — Incident 4: why did paper revenue drop 30%? (60 s)
@@ -65,9 +68,9 @@ sources (supplier / manual / rule / import) and the last commit per field.
    the drop): the new category is not in the marketplace taxonomy, so 40 listings were removed. The ranked list
    shows the harmless releases explaining ~0%, and the git-bisect view finds #28 in **4 steps**.
 4. **Create revert PR for #28** → PR **#45**: impact shows **40 listings restored**. (Merge or leave open.)
-5. *(+30 s)* Back on bisect, **📈 See what #28 did to sales** → PR #28 **Results** tab: the 40 products lost **100%** of
+5. *(+30 s)* Back on bisect, **See what #28 did to sales** → PR #28 **Results** tab: the 40 products lost **100%** of
    their marketplace revenue against 27 untouched Office > Paper products (**€692 a day, 38% of the category**), no
-   effect on the B2B shop or ads, placebo test passed, and **✓ the impact preview predicted it** (40 listings rejected).
+   effect on the B2B shop or ads, placebo test passed, and **the impact preview predicted it** (40 listings rejected).
    **Release results** in the sidebar: every release measured; #28 is the only one that hurt sales, and the harmless
    releases around it show no clear effect. *"We don't just predict what a change will do, we measure what it did."*
 
@@ -81,7 +84,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
 4. Click *history* for the full field timeline.
 5. *(Optional, +30 s)* **Fix it**: product page → **✎ Edit** → Weight `0.25`, then in the *fr* and *es* tabs change
    "2.5 kg" to "0.25 kg" in the description → **Create pull request** (3 fields, one PR) → merge. One reviewed
-   change fixes the source and every copy blame found. (Every merged PR also has **↩ Revert**, but reverting #12
+   change fixes the source and every copy blame found. (Every merged PR also has **Revert**, but reverting #12
    would undo all 29 weights it synced, and not the copies #17 made.)
 
 ## Bonus — The Fix-it agent: AI that writes PRs, checked before a person merges (40 s)
@@ -89,19 +92,19 @@ sources (supplier / manual / rule / import) and the last commit per field.
 Do this **after** the five incidents, so the PR numbers above stay the same.
 
 1. **Channels** → *PDF catalogue*: "Description must be at most 400 characters" fails for 3 products →
-   **🤖 Fix with agent**.
+   **Fix with agent**.
 2. The run page shows every step: it read the 3 failures, planned (keep name, pack quantity and weight, add nothing),
    proposed shorter texts, and **our checks** verified them: length, no invented numbers, and the impact preview
    (**3 errors fixed, 0 new**). Only then could it open a PR. With an API key the model writes the texts and you
    can see it correct itself when a check fails; without one, an offline method does it.
-3. **Review PR →** a normal PR, badge "🤖 opened by an agent". Merge it: a person decides, never the agent.
-4. Back on **Channels**, press **🤖 Fix with agent** on *Marketplace → GTIN is required*: the agent refuses to invent
+3. **Review PR →** a normal PR, badge "opened by an agent". Merge it: a person decides, never the agent.
+4. Back on **Channels**, press **Fix with agent** on *Marketplace → GTIN is required*: the agent refuses to invent
    GTINs and drafts a request to the supplier. On *Category must map to the marketplace taxonomy* it traces the
    40 failures to **PR #28** by blame and offers the revert.
 
-5. *(Optional, instead of step 3 of incident 1)* On the supplier A PR's **Conflicts** tab press **🤖 Suggest
+5. *(Optional, instead of step 3 of incident 1)* On the supplier A PR's **Conflicts** tab press **Suggest
    resolutions**: 25 suggestions, 18 high confidence. Names: "the supplier only changed capitals, keep ours".
-   Descriptions: a **✨ merged text** keeps Lena's tip *and* adds the supplier's "New formula 2027." Materials: keep
+   Descriptions: a **merged text** keeps Lena's tip *and* adds the supplier's "New formula 2027." Materials: keep
    ours, ask the supplier. **Accept 18** → **Accept all** → 25/25 resolved, manual fixes overwritten = 0. Then open
    supplier C's feed and suggest again: its conflicts come pre-filled **from memory** of the team's decisions.
 
@@ -111,15 +114,15 @@ Message: *"The agent proposes, our checks verify, a person merges. That's what m
 
 Do this **after** the Fix-it bonus.
 
-1. **Channels** → *Marketplace* → **📜 Contract v2 · ODCS**: v2 "Title limit cut from 150 to 60 characters"
-   (seller notice, effective 15 Nov 2026), badge **Tightens**, **29 listings rejected**. **⬇ ODCS v3.2 JSON** downloads
+1. **Channels** → *Marketplace* → **Contract v2 · ODCS**: v2 "Title limit cut from 150 to 60 characters"
+   (seller notice, effective 15 Nov 2026), badge **Tightens**, **29 listings rejected**. **ODCS v3.2 JSON** downloads
    the contract in the open standard.
 2. Open **v2**: the change is classified `validation-constraint-changed`, *breaking* for us, and every rejected
    listing is listed with its title length. Press **🔎 Bisect Warehouse & Operations sales around this change**, then
    **Run bisect**.
 3. Change point **2026-11-16**, drop **−35%**. **Likely cause: Marketplace contract v2**, high confidence, explains
    **91%** of the drop; badge *channel change, not our release*. Our 6 releases in the window explain 0–2%. There is
-   nothing to revert: **🤖 Fix with agent** shortens the titles (offline it drops parts without a number, e.g.
+   nothing to revert: **Fix with agent** shortens the titles (offline it drops parts without a number, e.g.
    "…, black, 10 rolls" → "…, 10 rolls"), checks them, and opens a PR that restores **22 listings**. It leaves the 8
    titles the team edited by hand alone.
 4. *(Optional)* On the contract page, **Propose change** on any rule (e.g. Shopping ads price) shows how many listings
@@ -133,9 +136,9 @@ Do steps 1–3 **before Incident 1** (once the supplier A v2 feed has a PR, it c
 pull request in step 5 shifts the PR numbers in this script by one.
 
 1. **Learned fixes**: from 123 hand fixes in the history, 8 patterns. *Size: change "M" to "medium (M)"* was learned
-   from Anna's PR #22 (6 ballpoint pens) and still applies to 4 more pens; channel check ✓. It is an exact mapping:
+   from Anna's PR #22 (6 ballpoint pens) and still applies to 4 more pens; the channel check passes. It is an exact mapping:
    paper, envelope and toner sizes are never touched.
-2. The two *add to the name* patterns are flagged before anyone turns them on: **✕ 107** and **✕ 85 listings would
+2. The two *add to the name* patterns are flagged before anyone turns them on: **107** and **85 listings would
    be rejected** (marketplace titles over 60 characters). *Not learned, and why*: VAT, warranty and lead times are
    product facts; "set every notepad to Blue Angel" is a fact, not a mapping; "Fix titles for cleaning products"
    (PR #37) and PR #28 are **blocked** because they got listings rejected (#28 is the category remap that caused the
@@ -155,4 +158,4 @@ publishing (#42 rejected, #43 merged without its breaking products, #44 kept the
 ---
 
 **With an LLM key** (`LLM_API_KEY` in `.env`), the summary, conflict and bisect boxes are written by the model
-(shown as "🤖 claude-opus-5-5"); without one, a template writes them and the demo is identical and offline.
+(the summary box says "written by claude-opus-5-5"); without one, a template writes them and the demo is identical and offline.
