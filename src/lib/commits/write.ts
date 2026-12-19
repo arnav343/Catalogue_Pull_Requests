@@ -49,13 +49,22 @@ async function loadState(ex: Executor, inputs: ChangeInput[]): Promise<StateMap>
 const COMMIT_LOCK = 7300;
 
 /**
+ * Serialises everything that writes to main (held until the transaction ends; taking it again in the same
+ * transaction is fine). Callers that check main before writing, like a merge, take it before that check,
+ * so nothing can commit between the check and the write.
+ */
+export async function lockMain(tx: Executor): Promise<void> {
+  await tx.execute(dsql`select pg_advisory_xact_lock(${COMMIT_LOCK})`);
+}
+
+/**
  * Writes a commit. Must run inside a transaction so the commit, its changes and field_state stay
  * consistent. Returns the effective changes (no-op changes are dropped). A commit with no
  * effective changes is still recorded, so callers can see that nothing changed.
  */
 export async function writeCommit(tx: Executor, input: NewCommit): Promise<WrittenCommit> {
   // one commit at a time (held until the transaction ends), so two commits never record the same parent
-  await tx.execute(dsql`select pg_advisory_xact_lock(${COMMIT_LOCK})`);
+  await lockMain(tx);
   const [head] = await tx.select({ id: commits.id }).from(commits).orderBy(desc(commits.id)).limit(1);
   const createdAt = input.createdAt ?? new Date();
   const [row] = await tx.insert(commits).values({
@@ -75,7 +84,7 @@ export async function writeCommit(tx: Executor, input: NewCommit): Promise<Writt
   for (const part of chunk(effective, BATCH)) {
     await tx.insert(changes).values(part.map((c) => ({
       commitId, productId: c.productId, attributeKey: c.attributeKey, locale: c.locale,
-      oldValue: c.oldValue as Value, newValue: c.newValue as Value,
+      oldValue: c.oldValue as Value, newValue: c.newValue as Value, provenance: c.provenance ?? null,
     })));
   }
 

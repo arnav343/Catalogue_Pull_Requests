@@ -91,14 +91,16 @@ async function main() {
     for (const part of chunk(f.rows, 1000)) await db.insert(s.supplierFeedRows).values(part.map((r) => ({ feedId: feed.id, sku: r.sku, data: r.data })));
   }
 
-  const sales = generateSales(ds);
+  // SEED_LITE=1 (database tests): no sales rows and no docs/demo-data.md rewrite, so a throwaway database seeds in seconds
+  const lite = process.env.SEED_LITE === "1";
+  const sales = lite ? [] : generateSales(ds);
   for (const part of chunk(sales)) {
     await db.insert(s.salesDaily).values(part.map((r) => ({
       date: r.date, productId: r.productId, channelId: channelIds[r.channel], units: r.units, revenue: r.revenue, rank: r.rank,
     })));
   }
 
-  writeDemoDoc(ds, sales.length);
+  if (!lite) writeDemoDoc(ds, sales.length);
   console.log(`seeded ${ds.products.length} products, ${ds.commits.length} commits, ${ds.state.size} fields, ${ds.feeds.length} feeds, ${sales.length} sales rows in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
 

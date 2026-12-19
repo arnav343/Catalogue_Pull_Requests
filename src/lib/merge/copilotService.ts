@@ -6,7 +6,7 @@ import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import { getLlm } from "../llm";
 import { computeImpact } from "../pr/impact";
-import { loadAttributes, loadCatalogue, loadChannels } from "../pr/service";
+import { loadAttributes, loadCatalogue, loadChannels, lockOpenPr } from "../pr/service";
 import { feedKey, fieldKey, formatValue, normalizeValue, type Value } from "../values";
 import { StepLog } from "../agents/runtime";
 import { buildMemory, checkMerged, suggest, type Confidence, type Suggestion } from "./copilot";
@@ -140,18 +140,21 @@ export async function suggestResolutions(prId: number, requestedBy: string): Pro
 
 /** Applies suggestions to unresolved conflicts: one row, or every row at or above a confidence. */
 export async function acceptSuggestions(prId: number, opts: { rowId?: number; minConfidence?: Confidence }): Promise<number> {
-  const rows = await db.select({ id: s.prChanges.id, suggestion: s.prChanges.suggestion }).from(s.prChanges)
-    .where(and(eq(s.prChanges.prId, prId), eq(s.prChanges.conflict, true), isNull(s.prChanges.resolution), ...(opts.rowId ? [inArray(s.prChanges.id, [opts.rowId])] : [])));
-  const rank: Record<Confidence, number> = { high: 2, medium: 1, low: 0 };
-  const min = rank[opts.minConfidence ?? "low"];
-  let n = 0;
-  for (const r of rows) {
-    const sug = r.suggestion;
-    if (!sug || rank[sug.confidence] < min) continue;
-    await db.update(s.prChanges).set({ resolution: sug.resolution, customValue: sug.resolution === "custom" ? (sug.customValue ?? null) : null }).where(eq(s.prChanges.id, r.id));
-    n++;
-  }
-  return n;
+  return db.transaction(async (tx) => {
+    await lockOpenPr(tx, prId); // not while the PR is being merged, and never after
+    const rows = await tx.select({ id: s.prChanges.id, suggestion: s.prChanges.suggestion }).from(s.prChanges)
+      .where(and(eq(s.prChanges.prId, prId), eq(s.prChanges.conflict, true), isNull(s.prChanges.resolution), ...(opts.rowId ? [inArray(s.prChanges.id, [opts.rowId])] : [])));
+    const rank: Record<Confidence, number> = { high: 2, medium: 1, low: 0 };
+    const min = rank[opts.minConfidence ?? "low"];
+    let n = 0;
+    for (const r of rows) {
+      const sug = r.suggestion;
+      if (!sug || rank[sug.confidence] < min) continue;
+      await tx.update(s.prChanges).set({ resolution: sug.resolution, customValue: sug.resolution === "custom" ? (sug.customValue ?? null) : null }).where(eq(s.prChanges.id, r.id));
+      n++;
+    }
+    return n;
+  });
 }
 
 export async function latestCopilotRun(prId: number) {

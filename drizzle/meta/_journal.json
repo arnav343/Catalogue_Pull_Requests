@@ -57,6 +57,13 @@
       "when": 1797317720454,
       "tag": "0007_fix_replay",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797672081242,
+      "tag": "0008_revert_provenance",
+      "breakpoints": true
     }
   ]
 }

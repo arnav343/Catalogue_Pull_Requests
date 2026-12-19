@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { validId } from "@/lib/ids";
 import { connection } from "next/server";
 import { COMMIT_CHANGES_LIMIT, getCommit } from "@/lib/queries/catalogue";
 import { AuthorTypeBadge, Badge, Box, CommitLink, PageHeader, Time } from "@/components/ui";
@@ -8,7 +9,7 @@ import { formatValue } from "@/lib/values";
 export default async function CommitPage({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   const { id } = await params;
-  const data = await getCommit(Number(id));
+  const data = await getCommit(validId(id));
   if (!data) notFound();
   const { commit: c, changes } = data;
 

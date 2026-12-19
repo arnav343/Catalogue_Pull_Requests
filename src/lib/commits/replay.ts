@@ -18,6 +18,8 @@ export interface ChangeInput {
   attributeKey: string;
   locale: string;
   newValue: Value;
+  /** Overrides the provenance that follows from the commit's author (a revert restores each field's earlier provenance). */
+  provenance?: Provenance | null;
 }
 
 /** A stored change, as in the `changes` table. */
@@ -48,8 +50,8 @@ export function applyCommit(state: StateMap, commitId: number, authorType: Autho
     const newValue = normalizeValue(c.newValue);
     if (current && valuesEqual(oldValue, newValue)) continue;
     if (!current && newValue === null) continue;
-    out.push({ productId: c.productId, attributeKey: c.attributeKey, locale: c.locale, oldValue, newValue });
-    state.set(key, { productId: c.productId, attributeKey: c.attributeKey, locale: c.locale, value: newValue, lastCommitId: commitId, provenance: prov });
+    out.push({ productId: c.productId, attributeKey: c.attributeKey, locale: c.locale, oldValue, newValue, ...(c.provenance ? { provenance: c.provenance } : {}) });
+    state.set(key, { productId: c.productId, attributeKey: c.attributeKey, locale: c.locale, value: newValue, lastCommitId: commitId, provenance: c.provenance ?? prov });
   }
   return out;
 }
@@ -72,7 +74,7 @@ export function replay(commits: CommitRecord[], opts: { strict?: boolean } = {})
           `Commit ${commit.id}: ${key} expected old value ${JSON.stringify(ch.oldValue)} but state has ${JSON.stringify(current?.value ?? null)}`,
         );
       }
-      state.set(key, { productId: ch.productId, attributeKey: ch.attributeKey, locale: ch.locale, value: normalizeValue(ch.newValue), lastCommitId: commit.id, provenance: prov });
+      state.set(key, { productId: ch.productId, attributeKey: ch.attributeKey, locale: ch.locale, value: normalizeValue(ch.newValue), lastCommitId: commit.id, provenance: ch.provenance ?? prov });
     }
   }
   return state;

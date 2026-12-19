@@ -59,6 +59,7 @@ export const changes = pgTable("changes", {
   locale: text("locale").notNull().default(""),
   oldValue: jsonb("old_value"),
   newValue: jsonb("new_value"),
+  provenance: provenance("provenance"), // only when it differs from the commit's author type (a revert restores it)
 }, (t) => [
   index("changes_commit_idx").on(t.commitId),
   index("changes_field_idx").on(t.productId, t.attributeKey, t.locale),

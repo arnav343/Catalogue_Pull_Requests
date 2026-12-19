@@ -1,7 +1,7 @@
 // Pure helpers that condense an impact into numbers (metrics) and into compact JSON for explanations.
 import type { ImpactSummary } from "@/db/schema";
 import type { Impact, Proposal } from "./impact";
-import { fieldKey, type AuthorType, type Provenance } from "../values";
+import { fieldKey, fieldName, lowerFirst, type AuthorType, type Provenance } from "../values";
 
 export function summarizeImpact(impact: Impact, extra: { excludedChanges?: number; fixedChanges?: number; learnedFixes?: number; manualOverwritten?: number } = {}): ImpactSummary {
   const sum = (f: (c: Impact["channels"][number]) => number) => impact.channels.reduce((s, c) => s + f(c), 0);
@@ -63,7 +63,7 @@ export function prFacts(input: { title: string; kind: string; rows: Array<Propos
 /** Plain-language summary built without an LLM (also the fallback when the LLM fails). */
 export function templateSummary(f: PrFacts): { summary: string; risks: string[] } {
   const what = `This ${f.kind.replace("_", " ")} changes ${f.fields} field${f.fields === 1 ? "" : "s"} on ${f.products} product${f.products === 1 ? "" : "s"}`
-    + (f.attributes.length ? ` (mostly ${f.attributes.slice(0, 3).map((a) => a.field).join(", ")}).` : ".");
+    + (f.attributes.length ? ` (mostly ${f.attributes.slice(0, 3).map((a) => lowerFirst(fieldName(a.field))).join(", ")}).` : ".");
   const risks: string[] = [];
   for (const c of f.channels) {
     if (c.facetsEmptied.length) risks.push(`${c.channel}: the filter becomes empty in ${c.facetsEmptied.length} categor${c.facetsEmptied.length === 1 ? "y" : "ies"} (${c.facetsEmptied.slice(0, 3).join("; ")}).`);

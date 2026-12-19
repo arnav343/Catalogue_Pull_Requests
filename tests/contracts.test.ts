@@ -56,7 +56,7 @@ describe("incident 6: the marketplace's 60-character title limit", () => {
     expect(im.rejected).toEqual(v2.affectedProductIds);
     expect(im.rejected.length).toBe(29);
     expect(im.restored).toEqual([]);
-    expect(im.reasons.get(im.rejected[0])).toMatch(/title is \d+ characters \(max 60\)/);
+    expect(im.reasons.get(im.rejected[0])).toMatch(/Title is \d+ characters \(max 60\)/);
     // REI-1006 already failed (missing GTIN): it gets a new error but was not listed anyway
     expect(im.failingChanged.length).toBeGreaterThan(im.rejected.length);
     const labelling = v2.affectedProductIds.filter((id) => ds.products[id - 1].leaf.path.startsWith("Warehouse & Operations > Labelling"));

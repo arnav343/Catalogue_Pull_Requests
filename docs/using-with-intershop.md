@@ -38,7 +38,9 @@ Check the exact APIs and import formats against the client's Intershop version.
 4. **Publishing on merge.** A merged PR sends only the changed fields to the Intershop edit system (ImpEx file or
    REST calls). Intershop staging replicates them to live as usual, so this system becomes the review step before
    staging. **First step built:** a merged PR downloads as an ImpEx catalog file with only its changed fields
-   (*Export for Intershop* on the PR page, `src/lib/export/intershop.ts`).
+   (*Export for Intershop* on the PR page, `src/lib/export/intershop.ts`). The client's attribute names and length
+   limits go in `config/intershop-mapping.json`; the export is blocked unless every field maps and an independent
+   read-back of the XML matches the release exactly (`src/lib/export/intershopCheck.ts`).
 5. **Direct edits.** Edits made directly in Intershop Back Office are picked up by a nightly comparison (or a change
    notification, if available) and recorded as "direct change outside review". History, blame and bisect stay
    complete, and you can measure how much changes without review.
@@ -74,8 +76,10 @@ all work on any product data. What's missing:
 3. **Real channel rules.** Taken from the client's feed specs and storefront needs (see idea 10 in
    [ai-opportunities.md](ai-opportunities.md)).
 4. **User accounts and roles.** The MVP has no authentication.
-5. **Scale.** Demo: 500 products; real catalogues: 100k+. The impact preview already evaluates only the changed
-   products, but whole-catalogue channel checks need to run in the background.
+5. **Scale.** Demo: 500 products; real catalogues: 100k+. The impact preview evaluates only the changed products,
+   but today every PR page and merge loads the whole catalogue into memory, and bisect sends one query parameter per
+   product (a Postgres limit of 65,535). For 100k+: load only the affected products, run whole-catalogue channel
+   checks in the background, and benchmark it. Not done yet.
 
 ## The pitch to a client
 

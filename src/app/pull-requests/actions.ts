@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { categoryRemap, csvImport, generateManualEditPr, priceRule, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
-import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, reviewProduct, type NewPrRow } from "@/lib/pr/service";
+import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, resolveConflictRow, bulkResolveConflicts, reviewProduct, type NewPrRow } from "@/lib/pr/service";
 import { USER_COOKIE, userName } from "@/lib/users";
+import { fieldName } from "@/lib/values";
 import { acceptSuggestions, suggestResolutions } from "@/lib/merge/copilotService";
 
 async function currentUser() {
@@ -28,16 +29,19 @@ async function create(kind: Parameters<typeof createPullRequest>[0]["kind"], tit
   redirect(`/pull-requests/${id}?notice=${encodeURIComponent("Pull request opened. Nothing is published until it is merged.")}`);
 }
 
+const PRICE_FIELDS: readonly PriceRuleInput["field"][] = ["list_price", "net_price", "min_advertised_price"]; // a price rule changes prices only
+
 export async function createPriceRulePr(form: FormData) {
   const r: PriceRuleInput = {
-    category: str(form, "category"), field: (str(form, "field") || "list_price") as PriceRuleInput["field"],
+    category: str(form, "category"), field: (PRICE_FIELDS.find((f) => f === str(form, "field")) ?? "list_price"),
     mode: str(form, "mode") === "fixed" ? "fixed" : "percent", amount: Number(str(form, "amount").replace(",", ".")),
   };
   const back = "/pull-requests/new?kind=price_rule";
   if (!r.category || !Number.isFinite(r.amount) || r.amount === 0) redirect(`${back}&error=${encodeURIComponent("Choose a category and a non-zero amount.")}`);
   const { products } = await loadCatalogue();
-  const unit = r.mode === "percent" ? "%" : " EUR";
-  await create("price_rule", `Price rule: ${r.category} ${r.amount > 0 ? "+" : ""}${r.amount}${unit} ${r.field}`, priceRule([...products.values()], r), back);
+  // "Price rule: List price −12% in Packaging > Shipping Boxes" (a real minus sign, € for fixed amounts)
+  const amount = `${r.amount > 0 ? "+" : "−"}${r.mode === "percent" ? `${Math.abs(r.amount)}%` : `€${Math.abs(r.amount)}`}`;
+  await create("price_rule", `Price rule: ${fieldName(r.field)} ${amount} in ${r.category}`, priceRule([...products.values()], r), back);
 }
 
 export async function createRemapPr(form: FormData) {
@@ -197,9 +201,9 @@ export async function rejectPr(form: FormData) {
 }
 
 // ---- supplier merge conflicts (M2) ----
-import { and as andOp, eq as eqOp, inArray as inArrayOp, isNull } from "drizzle-orm";
+import { eq as eqOp } from "drizzle-orm";
 import { db as database } from "@/db/client";
-import { prChanges, pullRequests, attributes as attributesTable } from "@/db/schema";
+import { pullRequests } from "@/db/schema";
 import { createSupplierFeedPr } from "@/lib/merge/service";
 
 async function assertOpen(prId: number) {
@@ -210,20 +214,13 @@ async function assertOpen(prId: number) {
 export async function resolveConflict(form: FormData) {
   const rowId = Number(form.get("rowId")), prId = Number(form.get("prId")), page = Number(form.get("page")) || 1;
   const resolution = str(form, "resolution");
-  await assertOpen(prId);
-  const [row] = await database.select().from(prChanges).where(andOp(eqOp(prChanges.id, rowId), eqOp(prChanges.prId, prId)));
-  if (!row || !row.conflict) redirect(`/pull-requests/${prId}?tab=conflicts&error=${encodeURIComponent("Conflict not found.")}`);
-  let customValue: string | number | null = null;
-  if (resolution === "custom") {
-    const raw = str(form, "custom");
-    if (!raw) redirect(`/pull-requests/${prId}?tab=conflicts&cpage=${page}&error=${encodeURIComponent("Type a custom value first.")}`);
-    const [attr] = await database.select({ type: attributesTable.type }).from(attributesTable).where(eqOp(attributesTable.key, row.attributeKey));
-    customValue = attr?.type === "number" ? Number(raw.replace(",", ".")) : raw;
-    if (typeof customValue === "number" && !Number.isFinite(customValue)) redirect(`/pull-requests/${prId}?tab=conflicts&cpage=${page}&error=${encodeURIComponent(`"${raw}" is not a number.`)}`);
-  } else if (resolution !== "take_ours" && resolution !== "take_theirs") {
-    redirect(`/pull-requests/${prId}?tab=conflicts`);
+  if (resolution !== "take_ours" && resolution !== "take_theirs" && resolution !== "custom") redirect(`/pull-requests/${prId}?tab=conflicts`);
+  try {
+    await resolveConflictRow(prId, rowId, resolution, str(form, "custom"));
+  } catch (e) {
+    if (e instanceof PrError) redirect(`/pull-requests/${prId}?tab=conflicts&cpage=${page}&error=${encodeURIComponent(e.message)}`);
+    throw e;
   }
-  await database.update(prChanges).set({ resolution: resolution as "take_ours" | "take_theirs" | "custom", customValue }).where(eqOp(prChanges.id, rowId));
   revalidatePath("/", "layout");
   redirect(`/pull-requests/${prId}?tab=conflicts&cpage=${page}`);
 }
@@ -232,16 +229,14 @@ export async function bulkResolve(form: FormData) {
   const prId = Number(form.get("prId"));
   const field = str(form, "field"), resolution = str(form, "resolution") === "take_theirs" ? "take_theirs" : "take_ours";
   const onlyManual = form.get("onlyManual") === "1", onlyOpen = form.get("onlyOpen") === "1";
-  await assertOpen(prId);
   const at = field.indexOf("@");
   const attributeKey = at < 0 ? field : field.slice(0, at), locale = at < 0 ? "" : field.slice(at + 1);
-  let rows = await database.select().from(prChanges).where(andOp(eqOp(prChanges.prId, prId), eqOp(prChanges.conflict, true),
-    eqOp(prChanges.attributeKey, attributeKey), eqOp(prChanges.locale, locale), ...(onlyOpen ? [isNull(prChanges.resolution)] : [])));
-  if (onlyManual && rows.length) {
-    const { provenance } = await loadCatalogue();
-    rows = rows.filter((r) => provenance.get(`${r.productId}|${r.attributeKey}|${r.locale}`) === "manual");
+  try {
+    await bulkResolveConflicts(prId, attributeKey, locale, resolution, { onlyManual, onlyOpen });
+  } catch (e) {
+    if (e instanceof PrError) redirect(`/pull-requests/${prId}?tab=conflicts&error=${encodeURIComponent(e.message)}`);
+    throw e;
   }
-  if (rows.length) await database.update(prChanges).set({ resolution, customValue: null }).where(inArrayOp(prChanges.id, rows.map((r) => r.id)));
   revalidatePath("/", "layout");
   redirect(`/pull-requests/${prId}?tab=conflicts`);
 }

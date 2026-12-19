@@ -2,10 +2,10 @@
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, type Executor } from "@/db/client";
 import * as s from "@/db/schema";
-import { writeCommit } from "../commits/write";
+import { lockMain, writeCommit } from "../commits/write";
 import type { ChannelDef, ProductState } from "../channels/engine";
 import type { AttributeDef } from "../seed/catalogue";
-import { feedKey, fieldKey, normalizeValue, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
+import { feedKey, fieldKey, normalizeValue, provenanceOf, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
 import { computeImpact, type Impact, type Proposal } from "./impact";
 import { parseEditValue } from "./generators";
 import { rowDecision, suggestFixes } from "./review";
@@ -133,6 +133,9 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
   return db.transaction(async (tx) => {
     // lock the PR row: a double click or two people merging at once wait here, and the second one then sees "merged"
     await tx.execute(sql`select id from pull_requests where id = ${id} for update`);
+    // and lock main before the "main changed" check below: otherwise two merges touching the same field both pass
+    // the check, and the second silently overwrites the first
+    await lockMain(tx);
     const data = await loadPr(id, tx);
     if (!data) throw new PrError(`PR #${id} not found.`);
     const { pr, rows } = data;
@@ -172,10 +175,16 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     const fixedChanges = candidates.filter((r) => rowDecision(r) === "fixed").length;
     const summary = summarizeImpact(impact, { excludedChanges: excludedIds.size, fixedChanges, learnedFixes, manualOverwritten: countManualOverwrites(overwriting, catalogue.provenance, authorType) });
 
+    // a revert restores each field's provenance too (otherwise reverting a feed PR would mark the team's hand fixes
+    // as supplier values, and the agents would stop protecting them); a value the reviewer typed stays theirs
+    const restored = pr.revertOfPrId ? await provenanceBefore(tx, pr.revertOfPrId, applied.filter((p) => !customIds.has(`${p.productId}|${p.attributeKey}|${p.locale}`))) : new Map<string, Provenance>();
+
     const now = new Date();
     const written = await writeCommit(tx, {
       author: opts.mergedBy, authorType, message: `${pr.title} (PR #${pr.id})`, sourceRef: `PR #${pr.id}`, createdAt: now, publishedAt: now,
-      changes: applied.map(({ productId, attributeKey, locale, proposedValue }) => ({ productId, attributeKey, locale, newValue: proposedValue })),
+      changes: applied.map(({ productId, attributeKey, locale, proposedValue }) => ({
+        productId, attributeKey, locale, newValue: proposedValue, provenance: restored.get(fieldKey(productId, attributeKey, locale)) ?? null,
+      })),
     });
     if (excludedIds.size) await tx.update(s.prChanges).set({ excluded: true }).where(inArray(s.prChanges.id, [...excludedIds]));
     await tx.insert(s.releases).values({ prId: pr.id, publishedAt: now });
@@ -187,8 +196,26 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
   });
 }
 
+/** Each field's provenance just before the given PR was merged (from the last earlier change to that field). */
+async function provenanceBefore(tx: Executor, revertedPrId: number, fields: Proposal[]): Promise<Map<string, Provenance>> {
+  const [reverted] = await tx.select({ commitId: s.pullRequests.mergeCommitId }).from(s.pullRequests).where(eq(s.pullRequests.id, revertedPrId));
+  const out = new Map<string, Provenance>();
+  if (!reverted?.commitId || fields.length === 0) return out;
+  const wanted = new Set(fields.map((f) => fieldKey(f.productId, f.attributeKey, f.locale)));
+  const rows = await tx.select({
+    productId: s.changes.productId, attributeKey: s.changes.attributeKey, locale: s.changes.locale, provenance: s.changes.provenance, authorType: s.commits.authorType,
+  }).from(s.changes).innerJoin(s.commits, eq(s.commits.id, s.changes.commitId))
+    .where(and(inArray(s.changes.productId, [...new Set(fields.map((f) => f.productId))]), sql`${s.changes.commitId} < ${reverted.commitId}`))
+    .orderBy(asc(s.changes.id));
+  for (const r of rows) {
+    const key = fieldKey(r.productId, r.attributeKey, r.locale);
+    if (wanted.has(key)) out.set(key, r.provenance ?? provenanceOf(r.authorType)); // later rows win
+  }
+  return out;
+}
+
 /** Locks an open PR for a review change (waits for a merge in progress, then refuses if it is no longer open). */
-async function lockOpenPr(tx: Executor, prId: number) {
+export async function lockOpenPr(tx: Executor, prId: number) {
   await tx.execute(sql`select id from pull_requests where id = ${prId} for update`);
   const [pr] = await tx.select({ status: s.pullRequests.status }).from(s.pullRequests).where(eq(s.pullRequests.id, prId));
   if (!pr) throw new PrError(`PR #${prId} not found.`);
@@ -247,6 +274,45 @@ export async function fixPrRow(prId: number, rowId: number, raw: string): Promis
       .where(eq(s.prChanges.id, rowId));
     // a product is reviewed as a whole: fixing one field puts the product back into the merge
     await tx.update(s.prChanges).set({ excluded: false }).where(and(eq(s.prChanges.prId, prId), eq(s.prChanges.productId, row.productId)));
+  });
+}
+
+/**
+ * Decides one supplier conflict. A custom value is checked like any edit (numbers, allowed values of a list field).
+ * Runs under the PR lock, so a decision can't slip in while the PR is being merged or after it was merged.
+ */
+export async function resolveConflictRow(prId: number, rowId: number, resolution: "take_ours" | "take_theirs" | "custom", raw = ""): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockOpenPr(tx, prId);
+    const [row] = await tx.select().from(s.prChanges).where(and(eq(s.prChanges.id, rowId), eq(s.prChanges.prId, prId)));
+    if (!row || !row.conflict) throw new PrError("Conflict not found.");
+    let customValue: Value = null;
+    if (resolution === "custom") {
+      if (!raw.trim()) throw new PrError("Type a custom value first.");
+      const attr = (await loadAttributes(tx)).find((a) => a.key === row.attributeKey);
+      if (!attr) throw new PrError(`Unknown field ${row.attributeKey}.`);
+      const parsed = parseEditValue(attr, raw);
+      if (!parsed.ok) throw new PrError(parsed.error);
+      customValue = parsed.value;
+    }
+    await tx.update(s.prChanges).set({ resolution, customValue }).where(eq(s.prChanges.id, rowId));
+  });
+}
+
+/** Decides every conflict on one field the same way (optionally only open ones, or only where main holds a manual fix). */
+export async function bulkResolveConflicts(prId: number, attributeKey: string, locale: string, resolution: "take_ours" | "take_theirs", opts: { onlyManual?: boolean; onlyOpen?: boolean } = {}): Promise<number> {
+  return db.transaction(async (tx) => {
+    await lockOpenPr(tx, prId);
+    let rows = await tx.select({ id: s.prChanges.id, productId: s.prChanges.productId }).from(s.prChanges).where(and(eq(s.prChanges.prId, prId), eq(s.prChanges.conflict, true),
+      eq(s.prChanges.attributeKey, attributeKey), eq(s.prChanges.locale, locale), ...(opts.onlyOpen ? [sql`${s.prChanges.resolution} is null`] : [])));
+    if (opts.onlyManual && rows.length) {
+      const manual = new Set((await tx.select({ productId: s.fieldState.productId }).from(s.fieldState).where(and(
+        eq(s.fieldState.attributeKey, attributeKey), eq(s.fieldState.locale, locale), eq(s.fieldState.provenance, "manual"),
+        inArray(s.fieldState.productId, rows.map((r) => r.productId))))).map((r) => r.productId));
+      rows = rows.filter((r) => manual.has(r.productId));
+    }
+    if (rows.length) await tx.update(s.prChanges).set({ resolution, customValue: null }).where(inArray(s.prChanges.id, rows.map((r) => r.id)));
+    return rows.length;
   });
 }
 

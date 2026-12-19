@@ -1,6 +1,6 @@
 // Channel engine (pure): render a product's state into a channel record, and validate records against channel rules.
 import type { ChannelDef, MappingDef, RuleDef } from "../seed/channels";
-import { feedKey, normalizeValue, type Value } from "../values";
+import { feedKey, fieldName, lowerFirst, normalizeValue, type Value } from "../values";
 
 export type { ChannelDef, MappingDef, RuleDef };
 
@@ -75,36 +75,37 @@ function productIssue(channel: ChannelDef, idx: number, r: ChannelRecord, messag
 export function checkRecord(rule: RuleDef, r: ChannelRecord): string | null {
   const v = r.fields[rule.field] ?? null;
   const p = rule.params;
+  const f = fieldName(rule.field); // "min_advertised_price" → "Min advertised price"
   switch (rule.ruleType) {
     case "required":
-      return isEmpty(v) ? `${rule.field} is missing` : null;
+      return isEmpty(v) ? `${f} is missing` : null;
     case "allowed_values": {
       if (isEmpty(v)) return null; // missing values are the job of `required`
       const allowed = (p.values ?? []) as string[];
-      return allowed.includes(String(v)) ? null : `${rule.field} "${v}" is not an allowed value`;
+      return allowed.includes(String(v)) ? null : `${f} "${v}" is not an allowed value`;
     }
     case "max_length": {
       const max = Number(p.max);
-      return v !== null && String(v).length > max ? `${rule.field} is ${String(v).length} characters (max ${max})` : null;
+      return v !== null && String(v).length > max ? `${f} is ${String(v).length} characters (max ${max})` : null;
     }
     case "regex":
-      return v !== null && !new RegExp(String(p.pattern)).test(String(v)) ? `${rule.field} "${v}" does not match ${p.pattern}` : null;
+      return v !== null && !new RegExp(String(p.pattern)).test(String(v)) ? `${f} "${v}" does not match ${p.pattern}` : null;
     case "range": {
-      if (v === null) return p.min !== undefined ? `${rule.field} is missing` : null;
+      if (v === null) return p.min !== undefined ? `${f} is missing` : null;
       const n = Number(v);
-      if (p.min !== undefined && n < Number(p.min)) return `${rule.field} ${n} is below ${p.min}`;
-      if (p.max !== undefined && n > Number(p.max)) return `${rule.field} ${n} is above ${p.max}`;
+      if (p.min !== undefined && n < Number(p.min)) return `${f} ${n} is below ${p.min}`;
+      if (p.max !== undefined && n > Number(p.max)) return `${f} ${n} is above ${p.max}`;
       return null;
     }
     case "gte_field": {
       const other = String(p.other);
       const o = r.fields[other] ?? null;
       if (v === null || o === null) return null;
-      return Number(v) < Number(o) ? `${rule.field} ${v} is below ${other} ${o}` : null;
+      return Number(v) < Number(o) ? `${f} ${v} is below ${lowerFirst(fieldName(other))} ${o}` : null;
     }
     case "all_locales": {
       const missing = ((p.locales ?? []) as string[]).filter((loc) => isEmpty(r.fields[`${rule.field}_${loc}`] ?? null));
-      return missing.length ? `${rule.field} missing in ${missing.join(", ")}` : null;
+      return missing.length ? `${f} missing in ${missing.join(", ")}` : null;
     }
     case "not_empty_facet":
       return null; // group-level, see validate()
@@ -125,7 +126,7 @@ export function validate(channel: ChannelDef, records: ChannelRecord[]): Issue[]
         groups.set(key, (groups.get(key) ?? false) || !isEmpty(r.fields[rule.field] ?? null));
       }
       for (const [group, hasValue] of groups) {
-        if (!hasValue) issues.push({ channel: channel.key, ruleIndex: idx, ruleType: rule.ruleType, field: rule.field, severity: rule.severity, productId: null, sku: null, group, message: `${rule.field} filter is empty in category "${group}"` });
+        if (!hasValue) issues.push({ channel: channel.key, ruleIndex: idx, ruleType: rule.ruleType, field: rule.field, severity: rule.severity, productId: null, sku: null, group, message: `${fieldName(rule.field)} filter is empty in category "${group}"` });
       }
       return;
     }

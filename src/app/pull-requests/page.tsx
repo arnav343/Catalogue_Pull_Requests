@@ -11,9 +11,13 @@ const STATUSES = ["open", "merged", "rejected", "all"] as const;
 export default async function PullRequestsPage({ searchParams }: { searchParams: SP }) {
   await connection();
   const sp = await searchParams;
-  const status = (STATUSES as readonly string[]).includes(String(sp.status)) ? (sp.status as (typeof STATUSES)[number]) : "open";
-  const { rows, counts } = await listPullRequests(status);
+  const asked = (STATUSES as readonly string[]).includes(String(sp.status)) ? (sp.status as (typeof STATUSES)[number]) : null;
+  let status = asked ?? "open";
+  let { rows, counts } = await listPullRequests(status);
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  // first visit with nothing open (e.g. a fresh demo): show the history instead of an empty list
+  const fellBack = !asked && rows.length === 0 && total > 0;
+  if (fellBack) { status = "all"; ({ rows, counts } = await listPullRequests("all")); }
 
   return (
     <div>
@@ -27,6 +31,7 @@ export default async function PullRequestsPage({ searchParams }: { searchParams:
             </Link>
           ))}
         </div>
+        {fellBack && <p className="border-b border-border px-4 py-2 text-muted">No open pull requests right now, so this shows all {total}. <Link href="/pull-requests/new" className="link">Open a new one</Link> to see the impact preview before anything is published.</p>}
         {rows.length === 0 ? (
           <div className="p-4"><EmptyState icon={GitPullRequest} title={`No ${status === "all" ? "" : status + " "}pull requests`}
             action={status === "open" ? <Link href="/pull-requests/new" className={btn("primary")}>New pull request</Link> : undefined}>

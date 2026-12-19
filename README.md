@@ -31,8 +31,10 @@ Requirements: Node 20+ (tested on 24) and **Docker Desktop, started before `npm 
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 177 tests: core logic + database tests (skipped if Postgres is not running)
+npm test        # 186 tests: core logic + database tests (skipped if Postgres is not running)
 ```
+
+Already set up before? After pulling, run `npm run db:migrate` (new migrations are additive).
 
 For a demo, use the production build: `npm run build && npm start` (pages load in about 1 s; dev mode takes several
 seconds per page). Run `npm run db:seed` before every demo run: it resets the database, the demo changes the data, and
@@ -74,7 +76,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Daily sales data (optional) | Everything that prevents damage works on product data and channel rules alone; daily sales add revenue at risk, release results and bisect (*Add-ons · need daily sales data* in the menu). Send rows with **`POST /api/sales`** (JSON `{"rows":[{date, sku, channel, units, revenue, rank?}]}` or CSV) or upload a CSV; a batch is all-or-nothing, and re-sending a row for the same day, product and channel updates it. `GET /api/sales` returns the status (`sales/ingest.ts`, `sales/service.ts`) | `/sales-data` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
-| Intershop export | A merged PR as an Intershop ImpEx catalog file (`catalog.xsd` 7.1) with only the fields it changed: name and description as localised elements, other fields as typed custom attributes. Check the namespace and attribute names against the client's ICM version (`GET /api/releases/<id>/intershop`) | merged PR → *Export for Intershop* |
+| Intershop export | A merged PR as an Intershop ImpEx catalog file (`catalog.xsd` 7.1) with only the fields it changed: name and description as localised elements, other fields as typed custom attributes. Before download, two checks: every field needs an Intershop attribute name and must fit the client's limits, and the file is re-read with an XML parser and must match the release exactly; otherwise the export is blocked (422) with the problems. Client names and limits go in `config/intershop-mapping.json` (see the `.example.json`); check the namespace against the client's ICM version (`GET /api/releases/<id>/intershop`) | merged PR → *Export for Intershop* |
 | Search (Ctrl+K) | A command palette on every page: type a SKU, product name, PR number or page and press Enter; also opens the forms for new pull requests. Read only (`GET /api/search`) | any page |
 
 ## How it works

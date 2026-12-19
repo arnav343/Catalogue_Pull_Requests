@@ -14,7 +14,7 @@ PR numbers below assume this order on a fresh seed (the seeded history is PRs #1
 
 ---
 
-**Tip:** every incident page has a *Without … / With …* panel at the top. Read it out: it is the
+**Tip:** every incident page has a *Without … / With …* panel. Read it out: it is the
 one-sentence value of each step. To jump anywhere fast, press **Ctrl+K** and type a SKU, a PR number or a page name.
 
 ## 0:00 — The idea (20 s)
@@ -36,14 +36,15 @@ sources (supplier / manual / rule / import) and the last commit per field.
 ## 1:10 — Incident 3: a price rule that breaks ads (40 s)
 
 1. **New pull request → Price rule**: category `Packaging > Shipping Boxes`, *List price*, *Percent*, `-12` → *Create*.
-2. PR **#43**: **Shopping ads: 18 listings rejected**, because the price would drop below the minimum advertised price. The Impact tab lists all 18.
+2. PR **#43**: the red strip at the top reads **18 of 40 products break · 18 listings rejected · €6,386 revenue at risk**,
+   because the price would drop below the minimum advertised price. The Impact tab lists all 18.
 3. *(Optional, +20 s)* **Stress test** tab: *"And tomorrow?"* If suppliers raise the minimum advertised price by 5%,
    **3 more** ads break; by 10%, **8**; a 10% promotion on top, **11**. Without this change: **0**. The fuzzer ran
    880 edge-case variants (long names, missing GTIN, new sub-category, ...) in milliseconds.
-   Above the summary: **Revenue at risk if merged: €6,386** (range €5,049 – €7,578) over the next 28 days: what these
+   Under the channel cards: **Revenue at risk if merged: €6,386** (range €5,049 – €7,578) over the next 28 days: what these
    18 products made on Shopping ads, priced with what rejected listings cost before (PR #28: −100%).
-4. Click **Leave out 18 breaking products and merge the rest**: 22 products get the discount, one commit, one release.
-   *(Alternative, +15 s)* On **Products changed**, press **Apply all 18 suggested fixes**: each breaking price is set to
+4. Click **Merge the 22 safe products** (the 18 breaking ones are held back): 22 products get the discount, one commit,
+   one release. *(Alternative, +15 s)* Press **Apply 18 suggested fixes** in the red strip: each breaking price is set to
    the minimum advertised price instead, *Your review* shows **18 fixed, 0 breaking**, and **Approve & merge** gives
    all 40 products the discount without a rejected listing.
 
@@ -55,7 +56,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
    who made our edit, and a plain-language explanation per conflict.
 3. **Bulk resolve**: for `name@en`, `description@en` and `material`, *always keep ours* (only where ours is a manual
    fix) → badge **manual fixes overwritten = 0**.
-4. **Merge anyway (5 breaking)**, confirm (the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
+4. **Merge anyway (5 breaking)** → **Yes, merge anyway** in the warning that opens (the Impact tab shows the 5 new SKUs arrive without GTIN and translations,
    which is worth a follow-up with the supplier). The 3 missing SKUs are flagged, never deleted.
 5. *(+10 s)* Supplier C's v2 shows **supplier caught up with 3 of your fixes**: the feed now sends the titles the
    team corrected by hand, so there is nothing to merge, and you can tell the supplier the issue is resolved.

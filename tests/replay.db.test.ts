@@ -18,14 +18,14 @@ afterAll(() => sql.end());
 describe.skipIf(!dbUp)("field_state in the database", () => {
   it("equals a replay of all commits", async () => {
     const commitRows = await sql<{ id: number; author_type: AuthorType }[]>`select id, author_type from commits order by id`;
-    const changeRows = await sql<{ commit_id: number; product_id: number; attribute_key: string; locale: string; old_value: unknown; new_value: unknown }[]>`
-      select commit_id, product_id, attribute_key, locale, old_value, new_value from changes order by id`;
+    const changeRows = await sql<{ commit_id: number; product_id: number; attribute_key: string; locale: string; old_value: unknown; new_value: unknown; provenance: Provenance | null }[]>`
+      select commit_id, product_id, attribute_key, locale, old_value, new_value, provenance from changes order by id`;
     const commits: CommitRecord[] = commitRows.map((c) => ({ id: c.id, authorType: c.author_type, changes: [] }));
     const byId = new Map(commits.map((c) => [c.id, c]));
     for (const r of changeRows) {
       byId.get(r.commit_id)!.changes.push({
         productId: r.product_id, attributeKey: r.attribute_key, locale: r.locale,
-        oldValue: normalizeValue(r.old_value), newValue: normalizeValue(r.new_value),
+        oldValue: normalizeValue(r.old_value), newValue: normalizeValue(r.new_value), provenance: r.provenance,
       });
     }
     const rebuilt = replay(commits, { strict: true });

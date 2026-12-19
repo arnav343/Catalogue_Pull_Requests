@@ -17,7 +17,7 @@ describe("checkRecord", () => {
     expect(checkRecord(gte, rec({ price: 9, map: 10 }))).toMatch(/below map/);
     expect(checkRecord(gte, rec({ price: 10, map: 10 }))).toBeNull();
     const loc = { ruleType: "all_locales" as const, field: "name", params: { locales: ["en", "fr", "es"] }, severity: "error" as const, description: "" };
-    expect(checkRecord(loc, rec({ name_en: "a", name_fr: "", name_es: null }))).toBe("name missing in fr, es");
+    expect(checkRecord(loc, rec({ name_en: "a", name_fr: "", name_es: null }))).toBe("Name missing in fr, es");
     expect(checkRecord({ ruleType: "regex", field: "gtin", params: { pattern: "^\\d{13}$" }, severity: "warning", description: "" }, rec({ gtin: "12" }))).toMatch(/does not match/);
   });
 });

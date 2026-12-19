@@ -13,20 +13,22 @@ export interface IngestResult { rows: SalesDbRow[]; errors: string[]; days: stri
 
 const num = (v: unknown) => (typeof v === "string" ? (v.trim() === "" ? undefined : Number(v.trim().replace(",", "."))) : v);
 const isoDate = z.string().trim().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD")
-  .refine((d) => !Number.isNaN(Date.parse(d + "T00:00:00Z")) && new Date(d + "T00:00:00Z").toISOString().startsWith(d), "date is not a real day");
+  .refine((d) => !Number.isNaN(Date.parse(d + "T00:00:00Z")) && new Date(d + "T00:00:00Z").toISOString().startsWith(d), "date is not a real day")
+  // sales are reported after the day ends; one day of slack for time zones ahead of UTC
+  .refine((d) => Date.parse(d + "T00:00:00Z") <= Date.now() + 86_400_000, "date is in the future");
 
 const rowSchema = z.object({
   date: isoDate,
   sku: z.string().trim().min(1, "sku is missing"),
   channel: z.string().trim().min(1, "channel is missing"),
-  units: z.preprocess(num, z.number({ error: "units must be a number" }).int("units must be a whole number").min(0, "units must be 0 or more")),
-  revenue: z.preprocess(num, z.number({ error: "revenue must be a number" }).finite().min(0, "revenue must be 0 or more")),
+  units: z.preprocess(num, z.number({ error: "units must be a number" }).int("units must be a whole number").min(0, "units must be 0 or more").max(1_000_000, "units over 1,000,000 a day: check the column")),
+  revenue: z.preprocess(num, z.number({ error: "revenue must be a number" }).finite().min(0, "revenue must be 0 or more").max(1_000_000_000, "revenue over 1,000,000,000 a day: check the column")),
   rank: z.preprocess((v) => (v === "" || v === undefined ? null : num(v)), z.number({ error: "rank must be a number" }).int("rank must be a whole number").min(1, "rank starts at 1").nullable()),
 });
 
 /** Turns CSV text (header: date,sku,channel,units,revenue[,rank]) into raw rows for `validateSales`. */
 export function salesFromCsv(text: string): { rows: Record<string, string>[]; errors: string[] } {
-  const table = parseCsv(text);
+  const table = parseCsv(text.replace(/^\uFEFF/, "")); // Excel saves UTF-8 CSV with a BOM
   if (table.length < 2) return { rows: [], errors: ["The CSV needs a header row and at least one data row."] };
   const header = table[0].map((h) => h.trim().toLowerCase());
   const missing = SALES_COLUMNS.filter((c) => c !== "rank" && !header.includes(c));

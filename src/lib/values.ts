@@ -48,6 +48,9 @@ const ACRONYMS = new Set(["vat", "gtin", "ean", "mpn", "url", "sku", "id", "pdf"
 const UNITS: Record<string, string> = { kg: "kg", g: "g", cm: "cm", mm: "mm", ml: "ml", days: "days", years: "years", pct: "%", eur: "€" };
 
 /** A field key for people: "weight_kg" → "Weight (kg)", "name@en" → "Name · EN". Display only; the key itself is unchanged everywhere else. */
+/** A field label inside a sentence: "Min advertised price" → "min advertised price"; acronyms (GTIN, VAT rate) stay. */
+export const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0].toLowerCase() + s.slice(1) : s);
+
 export function fieldName(key: string, locale: string = NO_LOCALE): string {
   const { attributeKey, locale: loc } = key.includes("@") ? parseFeedKey(key) : { attributeKey: key, locale };
   const parts = attributeKey.split("_").filter(Boolean);

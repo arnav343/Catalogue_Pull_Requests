@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Bot, CircleCheck, Compass, FileText, Flag, MessageSquare, TriangleAlert, Undo2, Wrench, type LucideIcon } from "lucide-react";
 import { notFound } from "next/navigation";
+import { validId } from "@/lib/ids";
 import { connection } from "next/server";
 import { getAgentRun } from "@/lib/agents/fixitService";
 import type { AgentStep } from "@/lib/agents/runtime";
@@ -12,7 +13,7 @@ const ICON: Record<AgentStep["kind"], LucideIcon> = { plan: Compass, think: Mess
 
 export default async function AgentRunPage({ params }: { params: Promise<{ id: string }> }) {
   await connection();
-  const run = await getAgentRun(Number((await params).id));
+  const run = await getAgentRun(validId((await params).id));
   if (!run) notFound();
   const steps = run.steps as AgentStep[];
   const outcome = [...steps].reverse().find((s) => s.kind === "outcome");

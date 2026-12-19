@@ -1,0 +1,10 @@
+{
+  "attributes": {
+    "name": { "name": "name", "maxLength": 256 },
+    "description": { "name": "description" },
+    "list_price": { "name": "ListPrice" },
+    "gtin": { "name": "EAN", "maxLength": 14 },
+    "weight_kg": { "name": "Weight" }
+  },
+  "locales": { "en": "en-GB" }
+}

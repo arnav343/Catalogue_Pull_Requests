@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { validId } from "@/lib/ids";
 import { connection } from "next/server";
 import { loadPr, prImpact, revertsOf, rowToProposal, type PrRow } from "@/lib/pr/service";
 import { computeImpact, drilldown, type Impact } from "@/lib/pr/impact";
@@ -20,7 +21,7 @@ import { productDecision, reviewCounts, suggestFixes, type Decision, type FixSug
 import { ConflictsTab } from "./conflicts";
 import { agentRunForPr } from "@/lib/agents/fixitService";
 import { prReadout, revenueAtRiskForPr } from "@/lib/readoutService";
-import { ResultsTab, RevenueAtRisk, verdictLabel } from "./results";
+import { ResultsTab, RevenueAtRisk, eur, verdictLabel } from "./results";
 import { rulesById, type LearnedRuleInfo } from "@/lib/learn/service";
 import { ConfirmButton } from "@/components/ConfirmButton";
 
@@ -30,7 +31,7 @@ const PER_PAGE = 25;
 
 export default async function PrPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: SP }) {
   await connection();
-  const id = Number((await params).id);
+  const id = validId((await params).id);
   const sp = await searchParams;
   const [data, preview, reverts, agentRun, results] = await Promise.all([loadPr(id), prImpact(id), revertsOf(id), agentRunForPr(id), prReadout(id)]);
   if (!data || !preview) notFound();
@@ -41,6 +42,9 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   // open pull requests: what the predicted rejections would cost, priced from past releases
   const atRisk = pr.status === "open" ? await revenueAtRiskForPr(impact) : null;
   const channelNames = Object.fromEntries(channels.map((c) => [c.key, c.name]));
+  const riskTotal = atRisk?.risks.reduce((s, r) => ({ expected: s.expected + r.expected, high: s.high + r.high }), { expected: 0, high: 0 });
+  const riskEur = riskTotal && riskTotal.high > 0 ? riskTotal.expected : null;
+  const rejected = impact.channels.reduce((n, c) => n + c.listingsRejected.length, 0);
   const conflicts = rows.filter((r) => r.conflict);
   const tab = one(sp.tab) || (conflicts.length && pr.status === "open" ? "conflicts" : "impact");
   const error = one(sp.error), notice = one(sp.notice);
@@ -95,22 +99,23 @@ export default async function PrPage({ params, searchParams }: { params: Promise
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">
-          {contrast && <Contrast without={contrast.without} withUs={contrast.withUs} tool={contrast.tool} />}
+          {pr.status === "open" && <DecisionStrip prId={pr.id} breaking={impact.breakingProductIds.length} products={products} rejected={rejected} riskEur={riskEur} fixes={suggestions.size} blocked={unresolved > 0} />}
           <ImpactCards impact={impact} channels={channels} />
           {atRisk && <RevenueAtRisk risks={atRisk.risks} names={channelNames} dataTo={atRisk.dataTo} />}
-          <Box title={<span className="flex items-center gap-1.5"><Bot size={15} className="text-muted" aria-hidden />Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "template (no LLM key set)"}</span></span>}>
+          <Box title={<span className="flex items-center gap-1.5"><Bot size={15} className="text-muted" aria-hidden />Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "generated from the impact preview"}</span></span>}>
             <div className="space-y-2 p-4">
               <p>{explanation.summary}</p>
               {explanation.risks.length > 0 && <ul className="list-disc pl-5 text-danger">{explanation.risks.map((r) => <li key={r}>{r}</li>)}</ul>}
             </div>
           </Box>
+          {contrast && <Contrast without={contrast.without} withUs={contrast.withUs} tool={contrast.tool} />}
         </div>
-        <div id="review" className="scroll-mt-20"><Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} products={new Set(rows.filter((r) => !r.excluded).map((r) => r.productId)).size} unresolved={unresolved} ms={impact.ms} review={review} /></div>
+        <div id="review" className="scroll-mt-20"><Actions prId={pr.id} status={pr.status} openRevert={reverts.find((r) => r.status === "open")?.id} mergedRevert={reverts.find((r) => r.status === "merged")?.id} breaking={impact.breakingProductIds.length} rejected={rejected} riskEur={riskEur} products={new Set(rows.filter((r) => !r.excluded).map((r) => r.productId)).size} unresolved={unresolved} ms={impact.ms} review={review} /></div>
       </div>
 
-      <div className="sticky top-14 z-20 -mx-1 mt-8 flex items-end gap-5 overflow-x-auto border-b border-border bg-canvas/95 px-1 pt-2 backdrop-blur">
+      <div id="tabs" className="sticky top-14 z-20 -mx-1 mt-8 flex scroll-mt-14 items-end gap-5 overflow-x-auto border-b border-border bg-canvas/95 px-1 pt-2 backdrop-blur">
         {tabs.map((t) => (
-          <Link key={t.key} href={`/pull-requests/${pr.id}?tab=${t.key}`}
+          <Link key={t.key} href={`/pull-requests/${pr.id}?tab=${t.key}`} scroll={false}
             aria-current={t.key === tab ? "page" : undefined} className={`-mb-px shrink-0 border-b-2 px-0.5 pb-2 whitespace-nowrap ${t.key === tab ? "border-accent font-medium text-fg" : "border-transparent text-muted hover:border-border-strong hover:text-fg"}`}>
             {t.label} <span className="tabular ml-1 rounded-full bg-hover px-1.5 py-px text-xs font-normal text-muted">{t.count}</span>
           </Link>
@@ -165,8 +170,43 @@ function ImpactCards({ impact, channels }: { impact: Impact; channels: ChannelDe
   );
 }
 
-function Actions({ prId, status, openRevert, mergedRevert, breaking, products, unresolved, ms, review }: {
-  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; products: number; unresolved: number; ms: number; review: ReviewCounts;
+/** Top of an open PR: what merging as proposed would do, and the next step, before any detail. */
+function DecisionStrip({ prId, breaking, products, rejected, riskEur, fixes, blocked }: {
+  prId: number; breaking: number; products: number; rejected: number; riskEur: number | null; fixes: number; blocked: boolean;
+}) {
+  if (!breaking) {
+    return (
+      <div className="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/5 px-4 py-3">
+        <CircleCheck size={18} className="text-success" aria-hidden />
+        <span><b>No product breaks</b> on any channel. {blocked ? "Decide the open conflicts, then merge." : "Safe to merge."}</span>
+        <a href="#review" className={`ml-auto ${btn("secondary", "sm")}`}>Review &amp; merge</a>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-lg border border-danger-border bg-danger-bg px-4 py-3">
+      <div className="text-xs font-medium text-danger">If merged as proposed</div>
+      <div className="mt-0.5 flex flex-wrap items-baseline gap-x-5 gap-y-1">
+        <span className="text-lg font-semibold text-danger">{breaking} of {products} products break</span>
+        {rejected > 0 && <span><b className="tabular">{rejected}</b> listing{rejected === 1 ? "" : "s"} rejected</span>}
+        {riskEur !== null && <span><b className="tabular">{eur(riskEur)}</b> revenue at risk <span className="text-muted">(28 days)</span></span>}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-2">
+        {fixes > 0 && (
+          <form action={fixAllSuggestedAction}>
+            <input type="hidden" name="id" value={prId} /><input type="hidden" name="back" value={`/pull-requests/${prId}?tab=files&breaking=1`} />
+            <SubmitButton className={btn("primary", "sm")} pendingLabel="Applying…"><Wand2 size={14} aria-hidden />Apply {fixes} suggested fix{fixes === 1 ? "" : "es"}</SubmitButton>
+          </form>
+        )}
+        <Link href={`/pull-requests/${prId}?tab=files&breaking=1#tabs`} className={btn("secondary", "sm")}>Review the {breaking} product{breaking === 1 ? "" : "s"}</Link>
+        <a href="#review" className={btn("ghost", "sm")}>Merge options</a>
+      </div>
+    </div>
+  );
+}
+
+function Actions({ prId, status, openRevert, mergedRevert, breaking, rejected, riskEur, products, unresolved, ms, review }: {
+  prId: number; status: string; openRevert?: number; mergedRevert?: number; breaking: number; rejected: number; riskEur: number | null; products: number; unresolved: number; ms: number; review: ReviewCounts;
 }) {
   if (status === "merged") {
     return (
@@ -207,23 +247,24 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
             {breaking > 0 && <Link className="link mt-1 inline-block" href={`/pull-requests/${prId}?tab=files&breaking=1`}>Keep, leave out or fix each product →</Link>}
           </div>
         )}
+        {breaking > 0 && breaking < products && (
+          <form action={mergePr}><input type="hidden" name="id" value={prId} /><input type="hidden" name="mode" value="exclude_breaking" />
+            <SubmitButton disabled={blocked} className={`w-full text-center whitespace-normal! ${btn("merge")}`} pendingLabel="Merging…">
+              Merge the {products - breaking} safe product{products - breaking === 1 ? "" : "s"}
+            </SubmitButton>
+            <p className="mt-1 text-xs text-muted">Holds back the {breaking} breaking product{breaking === 1 ? "" : "s"}; they stay as they are on main.</p>
+          </form>
+        )}
         <form action={mergePr}><input type="hidden" name="id" value={prId} />
           {breaking ? (
-            <ConfirmButton disabled={blocked} message={`Merge anyway? ${breaking} product${breaking === 1 ? "" : "s"} will break on at least one channel.`}
-              className={`w-full ${btn("danger-solid")}`}>
+            <ConfirmButton disabled={blocked} confirmLabel="Yes, merge anyway" className={`w-full ${btn("danger")}`}
+              message={<>{breaking} product{breaking === 1 ? "" : "s"} will break on at least one channel{rejected ? <>, {rejected} listing{rejected === 1 ? "" : "s"} rejected</> : null}{riskEur ? <>, about <b>{eur(riskEur)}</b> revenue at risk over 28 days</> : null}.</>}>
               Merge anyway ({breaking} breaking)
             </ConfirmButton>
           ) : (
             <SubmitButton disabled={blocked} className={`w-full ${btn("merge")}`} pendingLabel="Merging…">Approve &amp; merge</SubmitButton>
           )}
         </form>
-        {breaking > 0 && breaking < products && (
-          <form action={mergePr}><input type="hidden" name="id" value={prId} /><input type="hidden" name="mode" value="exclude_breaking" />
-            <SubmitButton disabled={blocked} className={`w-full text-center whitespace-normal! ${btn("primary")}`} pendingLabel="Merging…">
-              Leave out {breaking} breaking product{breaking === 1 ? "" : "s"} and merge the rest
-            </SubmitButton>
-          </form>
-        )}
         <form action={rejectPr}><input type="hidden" name="id" value={prId} />
           <SubmitButton className={`w-full ${btn("danger")}`} pendingLabel="Rejecting…">Reject</SubmitButton>
         </form>
@@ -511,7 +552,7 @@ function StressTest({ report }: { report: FuzzReport }) {
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const id = Number((await params).id);
-  const title = Number.isInteger(id) ? await prTitle(id) : null;
+  const id = validId((await params).id);
+  const title = await prTitle(id);
   return { title: title ? `#${id} ${title}` : `Pull request #${(await params).id}` };
 }
