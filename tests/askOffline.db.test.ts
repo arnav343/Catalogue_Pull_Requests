@@ -47,7 +47,7 @@ describe.skipIf(!tdb.available)("Ask offline", () => {
 
   it("which supplier A products have no GTIN → a list with links", async () => {
     const a = await ask("Which supplier A products have no GTIN?", "Anna");
-    expect(a.answer).toMatch(/^\*\*\d+\*\* live products? from supplier A have no gtin/);
+    expect(a.answer).toMatch(/^\*\*\d+\*\* live products? from supplier A ha(s|ve) no gtin/);
     expect(a.answer).toMatch(/\]\(\/catalogue\/[A-Z]{3}-\d{4}\)/);
   });
 

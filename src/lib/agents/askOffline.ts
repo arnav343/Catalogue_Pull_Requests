@@ -102,7 +102,7 @@ export async function offlineAnswer(question: string, tools: AnyTool[]): Promise
     if (!key) return `I don't know an attribute called “${missing}”. Attributes: ${opts.attributes.map((a) => a.split(" ")[0]).join(", ")}.`;
     const r = (await call("find_products", { missingAttribute: key, ...(supplier ? { supplier: supplier.toUpperCase() } : {}), ...(category ? { category } : {}) })) as Json;
     const items = (r.products as Json[]).slice(0, 10).map((p) => `- [${p.sku}](${p.link}) ${p.name} (supplier ${p.supplier})`);
-    return `**${r.count}** live product${r.count === 1 ? "" : "s"}${supplier ? ` from supplier ${supplier.toUpperCase()}` : ""}${category ? ` in ${category}` : ""} have no ${key}${r.count ? ":" : "."}\n${items.join("\n")}${Number(r.count) > 10 ? `\n- … and ${Number(r.count) - 10} more` : ""}${r.count ? "\n\nAn agent must not invent these values: ask the supplier to send them in the next feed." : ""}`;
+    return `**${r.count}** live product${r.count === 1 ? "" : "s"}${supplier ? ` from supplier ${supplier.toUpperCase()}` : ""}${category ? ` in ${category}` : ""} ${r.count === 1 ? "has" : "have"} no ${key}${r.count ? ":" : "."}\n${items.join("\n")}${Number(r.count) > 10 ? `\n- … and ${Number(r.count) - 10} more` : ""}${r.count ? "\n\nAn agent must not invent these values: ask the supplier to send them in the next feed." : ""}`;
   }
   // sales drops
   if (/\b(drop|dropp|fell|fall|declin|lose|losing|lost|down)\w*\b/.test(q) && /\bsales?|revenue\b/.test(q + " sales")) {

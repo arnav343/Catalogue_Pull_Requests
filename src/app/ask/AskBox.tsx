@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { Fragment, useState, type ReactNode } from "react";
-import { GitPullRequest, LoaderCircle, Send } from "lucide-react";
+import { GitPullRequest, LoaderCircle, Send, X } from "lucide-react";
 import { Box, Notice, btn } from "@/components/ui";
 
 interface Step { kind: string; title: string; detail?: string; at: number }
@@ -41,23 +41,29 @@ function Rendered({ text }: { text: string }) {
 export function AskBox({ examples, enabled, offlineHelp }: { examples: string[]; enabled: boolean; offlineHelp: string[] }) {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
-  const [history, setHistory] = useState<Array<{ q: string; a?: Answer; error?: string }>>([]);
+  const [history, setHistory] = useState<Array<{ id: number; q: string; a?: Answer; error?: string }>>([]);
+  const [nextId, setNextId] = useState(1);
 
   async function submit(q: string) {
     if (!q.trim() || busy) return;
+    const id = nextId;
+    setNextId(id + 1);
     setBusy(true);
     setQuestion("");
-    setHistory((h) => [{ q }, ...h]);
+    setHistory((h) => [{ id, q }, ...h]);
+    // the entry may have been closed meanwhile: update it only if it is still there
+    const settle = (patch: { a?: Answer; error?: string }) => setHistory((h) => h.map((e) => (e.id === id ? { ...e, ...patch } : e)));
     try {
       const res = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ question: q }) });
       const data = await res.json();
-      setHistory((h) => [res.ok ? { q, a: data as Answer } : { q, error: data.error ?? `HTTP ${res.status}` }, ...h.slice(1)]);
+      settle(res.ok ? { a: data as Answer } : { error: data.error ?? `HTTP ${res.status}` });
     } catch (e) {
-      setHistory((h) => [{ q, error: e instanceof Error ? e.message : String(e) }, ...h.slice(1)]);
+      settle({ error: e instanceof Error ? e.message : String(e) });
     } finally {
       setBusy(false);
     }
   }
+  const close = (id: number) => setHistory((h) => h.filter((e) => e.id !== id));
 
   return (
     <div className="space-y-4">
@@ -77,8 +83,16 @@ export function AskBox({ examples, enabled, offlineHelp }: { examples: string[];
       <div className="flex flex-wrap gap-2">
         {examples.map((q) => <button key={q} type="button" disabled={busy} onClick={() => submit(q)} className={btn("secondary", "sm")}>{q}</button>)}
       </div>
-      {history.map((h, i) => (
-        <Box key={history.length - i} title={<span>{h.q}</span>}>
+      {history.length > 1 && (
+        <div className="flex justify-end"><button type="button" onClick={() => setHistory([])} className={btn("secondary", "sm")}><X size={14} aria-hidden />Clear all answers</button></div>
+      )}
+      {history.map((h) => (
+        <Box key={h.id} title={
+          <span className="flex items-start gap-2">
+            <span className="min-w-0 flex-1">{h.q}</span>
+            <button type="button" onClick={() => close(h.id)} aria-label="Close this answer" title="Close" className="-my-0.5 rounded p-0.5 font-normal text-muted hover:bg-subtle hover:text-fg"><X size={16} aria-hidden /></button>
+          </span>
+        }>
           <div className="space-y-3 p-4">
             {!h.a && !h.error && <p className="flex items-center gap-2 text-muted"><LoaderCircle size={15} className="animate-spin" aria-hidden />Looking it up with the app&apos;s tools… (usually 10–30 s)</p>}
             {h.error && <Notice tone="danger">{h.error}</Notice>}
