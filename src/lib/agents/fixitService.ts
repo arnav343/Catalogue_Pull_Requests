@@ -167,7 +167,10 @@ async function rewriteAndOpen(ctx: {
   rule: string; log: StepLog; mode: string; runId: number; requestedBy: string; client: ReturnType<typeof agentClient>;
 }): Promise<{ prId: number | null; fixed: number; tokensIn: number; tokensOut: number }> {
   const { d, log } = ctx;
-  const field = feedKey(d.attributeKey, d.locale);
+  // a channel-only field (e.g. title_marketplace) is named after the field it overrides: "Shorten name@en to fit Marketplace"
+  const overrides = ctx.channels.flatMap((c) => c.mappings).find((m) => m.params.override === d.attributeKey);
+  const field = feedKey(overrides ? overrides.attributeKey : d.attributeKey, d.locale);
+  const overrideNote = overrides ? `\n\nWritten to ${feedKey(d.attributeKey, d.locale)}, which only ${ctx.channel.name} reads: ${field} itself and every other channel keep the full text.` : "";
   const check = (rewrites: Array<{ sku: string; text: string }>) => checkRewrites({ channels: ctx.channels, catalogue: ctx.catalogue, diagnosis: d, rewrites });
   const open = async (title: string, rewrites: Array<{ sku: string; text: string; reason?: string }>, mode: string, leftOut: Array<{ sku: string; why: string }> = []): Promise<{ id: number | null; c: RewriteCheck }> => {
     // enforced again here: the model cannot open a PR that fails a check (a partial PR only leaves out the listed SKUs)
@@ -176,7 +179,7 @@ async function rewriteAndOpen(ctx: {
     if (!c.ok) return { id: null, c };
     const id = await createPullRequest({
       title, kind: "agent_fix", createdBy: FIXIT_AUTHOR,
-      description: prDescription(d, ctx.channel.name, ctx.rule, rewrites, c, ctx.runId, ctx.requestedBy, mode, leftOut),
+      description: prDescription(d, ctx.channel.name, ctx.rule, rewrites, c, ctx.runId, ctx.requestedBy, mode, leftOut) + overrideNote,
       rows: c.proposals,
     });
     return { id, c };

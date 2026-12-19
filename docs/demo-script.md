@@ -66,13 +66,13 @@ sources (supplier / manual / rule / import) and the last commit per field.
 ## 2:50 — Incident 4: why did paper revenue drop 30%? (60 s)
 
 1. **Bisect** with the defaults (Revenue · Marketplace · `Office > Paper` · 2026-10-12 → 2026-12-01) → **Run bisect**.
-2. Change point **2026-11-04**, drop **−33%**; 9 candidate releases on the chart.
+2. Change point **2026-11-04**, drop **−33%**; 8 candidate releases on the chart.
 3. **Likely cause: PR #28** "Merge copy paper into new 'Printer Paper' category" (high confidence, explains ~100% of
    the drop): the new category is not in the marketplace taxonomy, so 40 listings were removed. The ranked list
    shows the harmless releases explaining ~0%, and the git-bisect view finds #28 in **4 steps**.
 4. **Create revert PR for #28** → PR **#45**: impact shows **40 listings restored**. (Merge or leave open.)
 5. *(+30 s)* Back on bisect, **See what #28 did to sales** → PR #28 **Results** tab: the 40 products lost **100%** of
-   their marketplace revenue against 27 untouched Office > Paper products (**€692 a day, 38% of the category**), no
+   their marketplace revenue against 27 untouched Office > Paper products (**€693 a day, 38% of the category**), no
    effect on the B2B shop or ads, placebo test passed, and **the impact preview predicted it** (40 listings rejected).
    **Release results** in the sidebar: every release measured; #28 is the only one that hurt sales, and the harmless
    releases around it show no clear effect. *"We don't just predict what a change will do, we measure what it did."*

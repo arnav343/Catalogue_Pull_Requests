@@ -63,6 +63,9 @@ describe.skipIf(!tdb.available)("deck claims (15 December)", () => {
     const { impact } = (await svc.prImpact(prId!))!;
     expect(impact.channels.find((c) => c.key === "marketplace")!.listingsRestored).toHaveLength(23);
     expect(impact.breakingProductIds).toEqual([]);
+    const { pr, rows } = (await svc.loadPr(prId!))!;
+    expect(pr.title).toBe("Shorten name@en to fit Marketplace (23 products)"); // as in the video
+    expect(new Set(rows.map((r) => r.attributeKey))).toEqual(new Set(["title_marketplace"])); // the shared name is not touched
   });
 
   it("release results: #28 lost all its marketplace revenue (the −100% the risk estimate learns from)", async () => {
