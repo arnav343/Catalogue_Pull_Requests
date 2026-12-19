@@ -29,7 +29,11 @@ export interface BisectInput {
   span?: number;                     // days on each side of the change point (default 7)
 }
 
-export interface ChangePoint { date: string; index: number; before: number; after: number; dropPct: number; tStat: number }
+export interface ChangePoint {
+  date: string; index: number; before: number; after: number; dropPct: number; tStat: number;
+  /** "step": a drop from one day to the next; "gradual": a decline over weeks, dated where it started. */
+  kind?: "step" | "gradual";
+}
 
 export interface Candidate {
   release: BisectRelease;
@@ -83,8 +87,42 @@ function sumSeries(values: Map<number, number[]>, ids: Iterable<number>, n: numb
   return out;
 }
 
+/**
+ * Removes the weekly cycle: each day divided by its weekday's typical share (median ratio to the centred 7-day
+ * average). Without this, a B2B channel's empty weekends are "noise" big enough to hide a 50% drop.
+ */
+export function deseasonalize(series: number[], from = 0, to = series.length - 1): number[] {
+  const ratios: number[][] = Array.from({ length: 7 }, () => []);
+  for (let i = Math.max(from, 3); i <= Math.min(to, series.length - 4); i++) {
+    const ma = mean(series.slice(i - 3, i + 4));
+    if (ma > 0) ratios[i % 7].push(series[i] / ma);
+  }
+  const median = (v: number[]) => { if (!v.length) return 1; const s = [...v].sort((a, b) => a - b); return s[Math.floor(s.length / 2)]; };
+  const f = ratios.map(median);
+  const norm = mean(f) || 1;
+  return series.map((v, i) => { const k = f[i % 7] / norm; return k > 0.05 ? v / k : v; });
+}
+
+/**
+ * A decline over weeks rather than overnight: the first two weeks of the window against the last two, dated at the
+ * day the cumulative deviation from the window mean peaks (where the decline started).
+ */
+export function detectGradual(series: number[], from: number, to: number): Omit<ChangePoint, "date"> | null {
+  if (to - from + 1 < 35) return null;
+  const head = series.slice(from, from + 14), tail = series.slice(to - 13, to + 1);
+  const mb = mean(head), ma = mean(tail);
+  if (mb <= 0) return null;
+  const drop = (mb - ma) / mb;
+  const t = (mb - ma) / (Math.sqrt(variance(head) / 14 + variance(tail) / 14) || 1e-9);
+  if (drop < 0.1 || t < 3) return null;
+  const m = mean(series.slice(from, to + 1));
+  let s = 0, best = -Infinity, index = from;
+  for (let i = from; i <= to; i++) { s += series[i] - m; if (s > best) { best = s; index = i + 1; } }
+  return { index: Math.min(index, to), before: mb, after: ma, dropPct: Math.round(drop * 1000) / 10, tStat: Math.round(t * 10) / 10, kind: "gradual" };
+}
+
 export function detectChangePoint(series: number[], from: number, to: number, span = 7): Omit<ChangePoint, "date"> | null {
-  let best: Omit<ChangePoint, "date"> | null = null;
+  const found: Array<Omit<ChangePoint, "date">> = [];
   for (let i = Math.max(from, span); i <= Math.min(to, series.length - span); i++) {
     const b = series.slice(i - span, i), a = series.slice(i, i + span);
     const mb = mean(b), ma = mean(a);
@@ -93,9 +131,13 @@ export function detectChangePoint(series: number[], from: number, to: number, sp
     const se = Math.sqrt(variance(b) / span + variance(a) / span) || 1e-9;
     const t = (mb - ma) / se;
     // significant: at least a 10% drop and clearly above day-to-day noise
-    if (drop >= 0.1 && t >= 3 && (!best || drop > best.dropPct / 100)) best = { index: i, before: mb, after: ma, dropPct: Math.round(drop * 1000) / 10, tStat: Math.round(t * 10) / 10 };
+    if (drop >= 0.1 && t >= 3) found.push({ index: i, before: mb, after: ma, dropPct: Math.round(drop * 1000) / 10, tStat: Math.round(t * 10) / 10, kind: "step" });
   }
-  return best;
+  if (!found.length) return null;
+  // the day the drop started: the earliest day within 1 point of the biggest drop (once sales are near zero, a few
+  // later days score the same or a hair more)
+  const max = Math.max(...found.map((f) => f.dropPct));
+  return found.find((f) => f.dropPct >= max - 1)!;
 }
 
 /** Drop on `touched` beyond what the control group did, as a share of the total drop (difference-in-differences). */
@@ -126,7 +168,10 @@ export function runBisect(input: BisectInput): BisectResult {
   const series = input.days.map((date, i) => ({ date, value: Math.round(total[i] * 100) / 100 }));
   const from = Math.max(0, input.days.findIndex((d) => d >= input.windowFrom));
   const toIdx = input.days.findLastIndex((d) => d <= input.windowTo);
-  const cp0 = detectChangePoint(total, from, toIdx < 0 ? n - 1 : toIdx, span);
+  const to = toIdx < 0 ? n - 1 : toIdx;
+  // weekly cycle removed first; a step change is preferred, a gradual decline is the fallback
+  const adjusted = deseasonalize(total, Math.max(0, from - 7), to);
+  const cp0 = detectChangePoint(adjusted, from, to, span) ?? detectGradual(adjusted, from, to);
   if (!cp0) return { series, changePoint: null, totalDrop: 0, candidates: [], steps: [], firstBad: null, ambiguous: false };
   const changePoint: ChangePoint = { ...cp0, date: input.days[cp0.index] };
   const totalDrop = (cp0.before - cp0.after);

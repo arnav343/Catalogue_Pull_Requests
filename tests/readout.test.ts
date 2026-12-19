@@ -170,3 +170,42 @@ it("across all 40 seeded releases, only PR #28 on the marketplace is reported as
     readoutFor(c.id).channels.filter((x) => x.verdict === "hurt" || x.verdict === "helped").map((x) => `${c.id}/${x.channel}/${x.verdict}`));
   expect(flagged).toEqual([`${ds.incidents.categoryRemap.commitId}/marketplace/hurt`]);
 });
+
+describe("false alarms (R2, R3): releases with no effect", () => {
+  // 60 products, heavy-tailed daily revenue with a weekly cycle, 70 days; the "release" on day 42 does nothing
+  const make = (seed: number, trend?: { ids: Set<number>; perDay: number }) => {
+    let a = seed;
+    const rnd = () => { a = (a * 1664525 + 1013904223) % 4294967296; return a / 4294967296; };
+    const days = Array.from({ length: 70 }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+    const sales = new Map<number, number[]>();
+    for (let id = 1; id <= 60; id++) {
+      const level = Math.exp(rnd() * 3); // levels spread over ×20
+      sales.set(id, days.map((_, d) => {
+        const week = [1.2, 1.1, 1, 1, 0.9, 0.5, 0.4][d % 7];
+        const drift = trend?.ids.has(id) ? Math.exp(trend.perDay * d) : 1;
+        return rnd() < 0.3 ? 0 : level * week * drift * Math.exp((rnd() - 0.5) * 1.2);
+      }));
+    }
+    return { days, sales };
+  };
+  const run = (seed: number, k: number, trend?: number) => {
+    const treated = Array.from({ length: k }, (_, i) => i + 1);
+    const { days, sales } = make(seed, trend ? { ids: new Set(treated), perDay: trend } : undefined);
+    const groups = { treated, control: Array.from({ length: 60 - k }, (_, i) => i + k + 1), scope: "test", scopeProducts: [...sales.keys()], excluded: 0 };
+    return readout({ days, sales: new Map([["shop", sales]]), releaseDate: days[42], groups }).channels[0];
+  };
+
+  it("with 5 changed products, 'hurt' or 'helped' comes up in at most 3% of 150 null releases", () => {
+    const alarms = Array.from({ length: 150 }, (_, s) => run(s + 1, 5)).filter((c) => c.verdict === "hurt" || c.verdict === "helped").length;
+    expect(alarms / 150).toBeLessThanOrEqual(0.03);
+  });
+
+  it("with 2 changed products there is never a verdict", () => {
+    for (let s = 1; s <= 30; s++) expect(["hurt", "helped"]).not.toContain(run(s, 2).verdict);
+  });
+
+  it("products already falling 1% a day are not reported as hurt by the release", () => {
+    const hurt = Array.from({ length: 60 }, (_, s) => run(s + 500, 10, -0.01)).filter((c) => c.verdict === "hurt").length;
+    expect(hurt / 60).toBeLessThanOrEqual(0.05);
+  });
+});

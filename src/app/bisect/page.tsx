@@ -5,6 +5,7 @@ import { sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { lastDays, QUICK_RANGES, type BisectRelease } from "@/lib/bisect";
 import { bisect, DEFAULT_PARAMS, latestSalesDate, loadRun, type BisectParams } from "@/lib/bisectService";
+import { scanForDrops } from "@/lib/scanService";
 import type { RuleChange } from "@/lib/contracts";
 import { runFixit } from "@/app/agents/actions";
 import { AgentButton } from "@/app/agents/AgentButton";
@@ -35,11 +36,13 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
   const prefill: BisectParams = { ...DEFAULT_PARAMS, ...Object.fromEntries((["channel", "category", "brand", "from", "to"] as const).flatMap((k) => (q(k) !== undefined ? [[k, q(k)]] : []))) };
   const prefilled = JSON.stringify(prefill) !== JSON.stringify(DEFAULT_PARAMS);
   const params: BisectParams = (runId && (await loadRun(runId))) || prefill;
-  const [categories, channels, brands, latest] = await Promise.all([
+  const [categories, channels, brands, latest, scan] = await Promise.all([
     listCategories(), loadChannels(),
     db.execute<{ brand: string }>(sql`select distinct value #>> '{}' as brand from field_state where attribute_key = 'brand' order by 1`),
     latestSalesDate(),
+    scanForDrops(),
   ]);
+  const channelName = (key: string) => channels.find((c) => c.key === key)?.name ?? key;
   const activeRange = latest ? QUICK_RANGES.find((n) => { const w = lastDays(latest, n); return w.from === params.from && w.to === params.to; }) : undefined;
   const prefixes = [...new Set(categories.flatMap((c) => { const parts = c.split(" > "); return parts.map((_, i) => parts.slice(0, i + 1).join(" > ")); }))].sort();
 
@@ -48,6 +51,24 @@ export default async function BisectPage({ searchParams }: { searchParams: SP })
       <PageHeader title={<span>Bisect <OptionalBadge /></span>} subtitle="Find the published change behind a sales or ranking drop, like git bisect over catalogue releases." />
       {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
       {!latest && <div className="mb-4 rounded-md border border-attention-border bg-attention-bg px-4 py-2">No daily sales data yet, so there is nothing to measure. <Link className="link" href="/sales-data">Connect sales data</Link> (API or CSV); everything else in the app works without it.</div>}
+
+      {latest && (
+        <div className="mb-4"><Box title={<span>Where did we lose sales? <span className="text-xs font-normal text-muted">every channel × category, last 14 days against the 4 weeks before, weekly cycle removed ({Math.round(scan.ms)} ms)</span></span>}>
+          {scan.segments.length ? (
+            <table className="w-full text-[13px]"><tbody>
+              {scan.segments.slice(0, 5).map((s) => (
+                <tr key={`${s.channel}|${s.category}`} className="border-t border-border first:border-t-0">
+                  <td className="px-3 py-1.5">{channelName(s.channel)}</td>
+                  <td className="px-3 py-1.5">{s.category}</td>
+                  <td className="tabular px-3 py-1.5 text-danger">−{s.dropPct}%</td>
+                  <td className="tabular px-3 py-1.5">{`€${Math.round(s.lostPerDay).toLocaleString("en")}`} a day</td>
+                  <td className="px-3 py-1.5 text-right"><Link className="link" href={`/bisect?${new URLSearchParams({ channel: s.channel, category: s.category, from: s.from, to: s.to })}`}>Bisect this →</Link></td>
+                </tr>
+              ))}
+            </tbody></table>
+          ) : <p className="px-4 py-3 text-muted">No channel or category lost more than 10% beyond its normal week-to-week ups and downs in the last 14 days.</p>}
+        </Box></div>
+      )}
 
       <form action={runBisectAction} className="mb-6 flex flex-wrap items-end gap-2">
         <label className="flex flex-col gap-1 text-xs text-muted">Metric
@@ -124,7 +145,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-4">
-        {[["Change point", cp.date], ["Drop", `−${cp.dropPct}%`], [contract || candidates.some((c) => c.release.contract) ? "Candidates (releases + channel changes)" : "Candidate releases", String(candidates.length)], ["Checked", `${products} products · ${Math.round(ms)} ms`]].map(([k, v]) => (
+        {[[cp.kind === "gradual" ? "Gradual decline from" : "Change point", cp.date], ["Drop", `−${cp.dropPct}%`], [contract || candidates.some((c) => c.release.contract) ? "Candidates (releases + channel changes)" : "Candidate releases", String(candidates.length)], ["Checked", `${products} products · ${Math.round(ms)} ms`]].map(([k, v]) => (
           <div key={k} className="rounded-md border border-border p-3"><div className="text-xs text-muted">{k}</div><div className="text-lg font-semibold">{v}</div></div>
         ))}
       </div>

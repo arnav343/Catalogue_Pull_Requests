@@ -1,6 +1,6 @@
 // Bisect on the seeded sales: incident 4 (the day-62 category remap) must come out on top.
 import { describe, expect, it } from "vitest";
-import { MIN_CONTROL, detectChangePoint, lastDays, runBisect, type BisectRelease } from "@/lib/bisect";
+import { MIN_CONTROL, deseasonalize, detectChangePoint, detectGradual, lastDays, runBisect, type BisectRelease } from "@/lib/bisect";
 import { buildDataset, dayToIso } from "@/lib/seed/dataset";
 import { generateSales } from "@/lib/seed/sales";
 import { fieldKey } from "@/lib/values";
@@ -97,5 +97,23 @@ describe("confidence guard", () => {
     expect(res.ambiguous).toBe(true);
     expect(res.candidates.map((c) => c.confidence)).toEqual(["medium", "medium"]);
     expect(res.candidates[0].caveat).toMatch(/explains almost as much/);
+  });
+});
+
+describe("drops the old detector missed (B2)", () => {
+  const week = [1.3, 1.2, 1.1, 1.1, 1.0, 0.15, 0.15]; // a B2B shop: almost nothing at weekends
+  it("a 50% step on a channel with empty weekends is found once the weekly cycle is removed", () => {
+    const s = Array.from({ length: 70 }, (_, i) => 100 * week[i % 7] * (i >= 40 ? 0.5 : 1));
+    expect(detectChangePoint(s, 7, 62)).toBeNull(); // raw: the weekends drown it
+    const cp = detectChangePoint(deseasonalize(s), 7, 62);
+    expect(cp?.index).toBe(40);
+    expect(cp?.dropPct).toBeCloseTo(50, 0);
+  });
+  it("a 30% decline over 30 days is found as gradual, dated near its start", () => {
+    const s = Array.from({ length: 70 }, (_, i) => 100 * (i < 25 ? 1 : i < 55 ? 1 - 0.3 * (i - 25) / 30 : 0.7) * (1 + 0.03 * Math.sin(i * 1.7)));
+    expect(detectChangePoint(s, 7, 62)).toBeNull();
+    const g = detectGradual(s, 0, 69);
+    expect(g?.kind).toBe("gradual");
+    expect(Math.abs(g!.index - 25)).toBeLessThanOrEqual(15);
   });
 });

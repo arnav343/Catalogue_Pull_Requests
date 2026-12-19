@@ -35,6 +35,15 @@ describe.skipIf(!tdb.available)("deck claims (15 December)", () => {
     expect(result.candidates[0]).toMatchObject({ release: { prId: 28 }, confidence: "high" });
   });
 
+  it("the drop scan finds the marketplace incident without being told where to look, and bisect names the rule change", async () => {
+    const { scanForDrops } = await import("@/lib/scanService");
+    const { segments } = await scanForDrops();
+    expect(segments[0]).toMatchObject({ channel: "marketplace", category: expect.stringMatching(/^Warehouse & Operations/) });
+    const { result } = await bisect.bisect({ ...bisect.DEFAULT_PARAMS, channel: segments[0].channel, category: segments[0].category, from: segments[0].from, to: segments[0].to });
+    expect(result.candidates[0].release.contract).toMatchObject({ channel: "marketplace", version: 2 });
+    expect(result.changePoint?.date).toBe("2026-11-16");
+  });
+
   it("bisect on Warehouse & Operations: the marketplace's title limit (contract v2), not our releases, from 2026-11-16", async () => {
     const { result } = await bisect.bisect({ ...bisect.DEFAULT_PARAMS, category: "Warehouse & Operations", from: "2026-10-25", to: "2026-12-01" });
     expect(result.changePoint?.date).toBe("2026-11-16");

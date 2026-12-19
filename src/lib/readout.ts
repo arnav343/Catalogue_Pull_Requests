@@ -8,7 +8,12 @@
 // Guards against false alarms (a release usually touches few products, and three channels are checked at once):
 // - intervals use Student's t (Welch–Satterthwaite) and are adjusted for the number of channels (Bonferroni);
 // - a verdict needs 14 days after the release and 30 sale-days of the changed products before it; "hurt" or "helped"
-//   also needs a passed placebo test: the same measurement on a fake release date just before the real one must find nothing.
+//   also needs a passed placebo test: the same measurement on a fake release date just before the real one must find nothing;
+// - "hurt" or "helped" also needs at least 3 changed products and a permutation test ("placebo in space"): the effect
+//   must be bigger than what random groups of untouched products of the same size show, so the false-alarm rate holds
+//   even with few or heavy-tailed products;
+// - a trend that already separated the groups before the release (weekly pre-period slope) blocks every verdict it
+//   could explain, "cleared" included.
 //
 // Release memory: effects pooled per kind of change and channel, and the measured revenue loss when the impact preview
 // predicted rejected listings. That evidence prices the next pull request (revenueAtRisk).
@@ -23,6 +28,10 @@ export const MIN_SALE_DAYS = 30;
 export const MIN_CONTROL = 10;
 /** "Cleared" = the interval rules out a loss bigger than 15%. */
 export const CLEARED_BAND = 0.15;
+/** Fewest changed products for a "hurt" or "helped" verdict. */
+export const MIN_TREATED = 3;
+/** Random untouched groups drawn for the permutation test. */
+export const PERMUTATIONS = 400;
 const Z95 = 1.96;
 
 // ---------- statistics ----------
@@ -208,6 +217,55 @@ export interface ChannelReadout {
   scopeShare: number | null;
   /** 7-day average revenue of each group, indexed to its pre-release mean (= 100). */
   series: Array<{ date: string; treated: number; control: number }>;
+  /** Permutation p-value of the headline effect: share of random untouched groups with an effect at least as big. */
+  permutationP?: number | null;
+  /** Weekly drift of treated vs control before the release, and what it alone would explain over the headline window. */
+  preTrend?: { perWeek: number; se: number; t: number; drift: number; weeks: number } | null;
+}
+
+/** Deterministic random numbers (mulberry32), so a readout is the same on every page view. */
+function rng(seed: string): () => number {
+  let a = 0;
+  for (let i = 0; i < seed.length; i++) a = (Math.imul(a ^ seed.charCodeAt(i), 2654435761) + i) | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/**
+ * Placebo in space: the effect measured with random groups of untouched products as "treated" (the changed group's
+ * size, or as many as the untouched pool allows while leaving a comparison group: smaller groups vary more, so that
+ * only makes the test stricter). p = share with an effect at least as big as the real one; null when the pool is too small.
+ */
+export function permutationP(treated: Array<[number, number]>, control: Array<[number, number]>, observed: number, seed: string, draws = PERMUTATIONS): number | null {
+  const k = Math.min(treated.length, control.length - 3);
+  if (k < MIN_TREATED) return null;
+  const next = rng(seed);
+  const idx = control.map((_, i) => i);
+  let extreme = 0;
+  for (let d = 0; d < draws; d++) {
+    for (let i = 0; i < k; i++) { const j = i + Math.floor(next() * (idx.length - i)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+    const fake = idx.slice(0, k).map((i) => control[i]), rest = idx.slice(k).map((i) => control[i]);
+    const e = relativeEffect(ratioStats(fake), ratioStats(rest));
+    if (e && Math.abs(e.lift) >= Math.abs(observed) - 1e-12) extreme++;
+  }
+  return (extreme + 1) / (draws + 1);
+}
+
+/** Weekly log ratio of treated to control revenue over the pre-period: its slope (per week), t value and the drift it implies. */
+export function preTrend(weeklyTreated: number[], weeklyControl: number[], weeksToPostMid: number): { perWeek: number; se: number; t: number; drift: number; weeks: number } | null {
+  const pts = weeklyTreated.map((t, i) => [i, t > 0 && weeklyControl[i] > 0 ? Math.log(t / weeklyControl[i]) : NaN] as const).filter(([, y]) => Number.isFinite(y));
+  if (pts.length < 3) return null;
+  const n = pts.length, mx = pts.reduce((s, [x]) => s + x, 0) / n, my = pts.reduce((s, [, y]) => s + y, 0) / n;
+  const sxx = pts.reduce((s, [x]) => s + (x - mx) ** 2, 0);
+  const b = pts.reduce((s, [x, y]) => s + (x - mx) * (y - my), 0) / sxx;
+  const res = pts.reduce((s, [x, y]) => s + (y - my - b * (x - mx)) ** 2, 0);
+  const se = Math.sqrt(res / Math.max(1, n - 2) / sxx) || 1e-9;
+  // drift between the pre-period's middle and the post window's middle, as a relative change
+  return { perWeek: b, se, t: b / se, drift: Math.exp(b * weeksToPostMid) - 1, weeks: weeksToPostMid };
 }
 
 export interface Readout {
@@ -309,7 +367,18 @@ export function readout(input: ReadoutInput): Readout {
 
     const scopePre = groups.scopeProducts.reduce((s, id) => s + meanOf(sales.get(id), preStart, preEnd), 0);
     const scopeShare = headline?.effect && scopePre > 0 ? headline.effect.perDay / scopePre : null;
-    const out = { channel, headline, windows: results, saleDays, scopeShare, series };
+
+    // permutation test and pre-trend for the headline window
+    let pValue: number | null = null, trend: ChannelReadout["preTrend"] = null;
+    if (headline?.effect) {
+      const preLen = Math.min(PRE_DAYS, preEnd + 1);
+      const pair = (id: number): [number, number] => [meanOf(sales.get(id), preEnd - preLen + 1, preEnd), meanOf(sales.get(id), postStart, postStart + headline.days - 1)];
+      pValue = permutationP(groups.treated.map(pair), groups.control.map(pair), headline.effect.lift, `${releaseDate}|${channel}|${headline.days}`);
+      const weeks = Math.floor(preDays / 7);
+      const weekly = (ids: number[]) => Array.from({ length: weeks }, (_, k) => { let s = 0; for (let i = preEnd - (weeks - k) * 7 + 1; i <= preEnd - (weeks - k - 1) * 7; i++) s += daily(ids, i); return s; });
+      trend = preTrend(weekly(groups.treated), weekly(groups.control), weeks / 2 + headline.days / 14);
+    }
+    const out = { channel, headline, windows: results, saleDays, scopeShare, series, permutationP: pValue, preTrend: trend };
     if (!headline || headline.days < MIN_VERDICT_DAYS) {
       const n = postDays;
       return { ...out, verdict: "too_early",
@@ -319,12 +388,33 @@ export function readout(input: ReadoutInput): Readout {
     const verdict = verdictOf(e);
     if (!e) return { ...out, verdict, reason: "Could not measure this channel." };
     if (saleDays < MIN_SALE_DAYS) return { ...out, verdict: "inconclusive", reason: `Too few sales to tell: the changed products sold on ${saleDays} product-days before the release (a verdict needs ${MIN_SALE_DAYS}).` };
+    // the verdict must survive continuing the pre-release trend of treated vs control (with that trend's own uncertainty):
+    // products that were already falling behind are not "hurt" by the release, and a rising trend can hide a loss
+    if (trend && verdict !== "inconclusive") {
+      const g = Math.exp(trend.perWeek * trend.weeks);
+      const adj = (1 + e.lift) / g - 1;
+      const seAdj = Math.sqrt(e.se ** 2 + ((1 + e.lift) * trend.weeks * trend.se) ** 2) / g;
+      const q = criticalZ(tests);
+      const adjusted: Verdict = adj + q * seAdj < 0 ? "hurt" : adj - q * seAdj > 0 ? "helped" : adj - q * seAdj >= -CLEARED_BAND ? "cleared" : "inconclusive";
+      if (adjusted !== verdict) {
+        const pace = `${Math.round(Math.abs(g ** (1 / trend.weeks) - 1) * 1000) / 10}% a week`;
+        return { ...out, verdict: "inconclusive", reason: Math.abs(trend.t) >= 2
+          ? `The changed products were already ${trend.perWeek < 0 ? "falling behind" : "pulling ahead of"} the untouched ones before the release (${pace}), so the difference may not come from it.`
+          : "Not clear once the groups' trend before the release is taken into account: more weeks of sales will tell." };
+      }
+    }
+    if (verdict === "hurt" || verdict === "helped" || verdict === "cleared") {
+      if (headline.placebo && !headline.placebo.passed) return { ...out, verdict: "inconclusive", reason: "The placebo test failed: the two groups already drifted apart before the release, so the difference may not come from it." };
+    }
     if (verdict === "hurt" || verdict === "helped") {
       if (!headline.placebo) return { ...out, verdict: "inconclusive", reason: "Too little history before the release to run the placebo test, so no verdict." };
-      if (!headline.placebo.passed) return { ...out, verdict: "inconclusive", reason: "The placebo test failed: the two groups already drifted apart before the release, so the difference may not come from it." };
+      if (groups.treated.length < MIN_TREATED) return { ...out, verdict: "inconclusive", reason: `Only ${groups.treated.length} changed product${groups.treated.length === 1 ? "" : "s"}: a verdict needs ${MIN_TREATED}, or one product's ups and downs decide it.` };
+      if (pValue === null) return { ...out, verdict: "inconclusive", reason: "Too few untouched products to check the effect against chance." };
+      if (pValue > 0.05 / tests) return { ...out, verdict: "inconclusive", reason: `Random groups of untouched products show an effect this big ${Math.round(pValue * 100)}% of the time, so it may be chance.` };
     }
-    const reason = verdict === "hurt" ? "The whole interval is below zero and the placebo test passed." :
-      verdict === "helped" ? "The whole interval is above zero and the placebo test passed." :
+    const pText = pValue !== null ? `, and random untouched groups show an effect this big ${pValue < 0.01 ? "under 1%" : `${Math.round(pValue * 100)}%`} of the time` : "";
+    const reason = verdict === "hurt" ? `The whole interval is below zero, the placebo test passed${pText}.` :
+      verdict === "helped" ? `The whole interval is above zero, the placebo test passed${pText}.` :
       verdict === "cleared" ? `No measurable effect: a loss bigger than ${CLEARED_BAND * 100}% is ruled out.` :
       "The interval is too wide to tell: few products or noisy sales.";
     return { ...out, verdict, reason };
