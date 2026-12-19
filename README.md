@@ -31,7 +31,7 @@ Requirements: Node 20+ (tested on 24) and **Docker Desktop, started before `npm 
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 249 tests: core logic + database tests (skipped if Postgres is not running)
+npm test        # 265 tests: core logic + database tests (skipped if Postgres is not running)
 ```
 
 Already set up before? After pulling, run `npm run db:migrate` (new migrations are additive).
@@ -77,7 +77,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
 | Intershop export | A merged PR as an Intershop ImpEx catalog file (`catalog.xsd` 7.1) with only the fields it changed: name and description as localised elements, other fields as typed custom attributes. Before download, two checks: every field needs an Intershop attribute name and must fit the client's limits, and the file is re-read with an XML parser and must match the release exactly; otherwise the export is blocked (422) with the problems. Client names and limits go in `config/intershop-mapping.json` (see the `.example.json`); check the namespace against the client's ICM version (`GET /api/releases/<id>/intershop`) | merged PR → *Export for Intershop* |
-| Ask (AI) | Questions in your own words ("Why did paper sales drop?", "Which supplier A products have no GTIN?", "Raise toner prices by 5%"). The model answers with the app's own tools (product search, channel problems, sales-drop scan, bisect, blame, release results) and links to the pages behind the answer. Its only writes open pull requests (price rule, Fix-it, revert); there is no merge tool, so text hidden in product data can at worst open a PR a person rejects. Needs `LLM_API_KEY` (`agents/ask.ts`, `POST /api/ask`) | `/ask` |
+| Ask (AI) | Questions in your own words ("Why did paper sales drop?", "Which supplier A products have no GTIN?", "Raise toner prices by 5%"). The model answers with the app's own tools (product search, channel problems, sales-drop scan, bisect, blame, release results) and links to the pages behind the answer. Its only writes open pull requests (price rule, Fix-it, revert); there is no merge tool, so text hidden in product data can at worst open a PR a person rejects. With `LLM_API_KEY` any question works; without it (or if the model can't be reached) an offline mode recognises the common question types by their words and answers with the same tools (`agents/ask.ts`, `agents/askOffline.ts`, `POST /api/ask`) | `/ask` |
 | Search (Ctrl+K) | A command palette on every page: type a SKU, product name, PR number or page and press Enter; also opens the forms for new pull requests. Read only (`GET /api/search`) | any page |
 
 ## How it works

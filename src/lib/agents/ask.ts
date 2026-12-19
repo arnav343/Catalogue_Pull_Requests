@@ -17,10 +17,14 @@ import { fieldName, formatValue, normalizeValue } from "../values";
 
 const isEmpty = (v: unknown) => { const n = normalizeValue(v as never); return n === null || n === "" || (Array.isArray(n) && n.length === 0); };
 import { runFixitAgent } from "./fixitService";
+import { offlineAnswer } from "./askOffline";
 import { agentClient, agentModel, runToolLoop, StepLog, type AnyTool, type AgentStep } from "./runtime";
 
 export interface AskAnswer {
   answer: string;
+  /** "llm": the model answered; "offline": keyword matching over the same tools (no key, or the model failed). */
+  mode: "llm" | "offline";
+  note?: string;
   steps: AgentStep[];
   /** Pull requests opened while answering (never merged). */
   prIds: number[];
@@ -238,18 +242,28 @@ async function impactSummary(prId: number) {
   };
 }
 
-export class AskError extends Error {}
-
-/** Answers one question. Throws AskError without LLM_API_KEY. */
+/** Answers one question: with the model when LLM_API_KEY is set, otherwise (or when the model fails) offline. */
 export async function ask(question: string, requestedBy: string): Promise<AskAnswer> {
   const client = agentClient();
-  if (!client) throw new AskError("Ask needs an API key: set LLM_API_KEY in .env and restart the app.");
   const log = new StepLog();
   const opened: number[] = [];
-  const loop = await runToolLoop({
-    client, model: agentModel(), system: SYSTEM, prompt: question.slice(0, 2000), tools: askTools(requestedBy, opened), log, maxTurns: 10,
-    describeCall: (_n, inp) => JSON.stringify(inp),
-  });
-  const answer = loop.finalText || (loop.stopReason === "max_tokens" || loop.turns >= 10 ? "I couldn't finish within my step budget. Try a narrower question." : "No answer.");
-  return { answer, steps: log.steps, prIds: [...new Set(opened)], tokensIn: loop.tokensIn, tokensOut: loop.tokensOut, ms: log.elapsed };
+  const q = question.slice(0, 2000);
+  let note: string | undefined;
+  if (client) {
+    try {
+      const loop = await runToolLoop({
+        client, model: agentModel(), system: SYSTEM, prompt: q, tools: askTools(requestedBy, opened), log, maxTurns: 10,
+        describeCall: (_n, inp) => JSON.stringify(inp),
+      });
+      const answer = loop.finalText || (loop.stopReason === "max_tokens" || loop.turns >= 10 ? "I couldn't finish within my step budget. Try a narrower question." : "No answer.");
+      return { answer, mode: "llm", steps: log.steps, prIds: [...new Set(opened)], tokensIn: loop.tokensIn, tokensOut: loop.tokensOut, ms: log.elapsed };
+    } catch (e) {
+      note = `The AI model could not be reached (${e instanceof Error ? e.message.slice(0, 120) : String(e)}), so this was answered offline.`;
+      log.add("error", "Model call failed, answering offline", note);
+    }
+  }
+  // offline: the same tools, chosen by keywords; tool calls are logged like the model's
+  const tools = askTools(requestedBy, opened).map((t) => ({ ...t, run: async (input: unknown) => { log.add("tool", `Calls ${t.name}`, JSON.stringify(input)); return t.run(input); } }));
+  const answer = await offlineAnswer(q, tools);
+  return { answer, mode: "offline", note, steps: log.steps, prIds: [...new Set(opened)], tokensIn: 0, tokensOut: 0, ms: log.elapsed };
 }

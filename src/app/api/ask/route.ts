@@ -1,7 +1,7 @@
 // POST /api/ask {"question": "..."}: answers with the app's own tools; changes only ever open pull requests.
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { ask, AskError } from "@/lib/agents/ask";
+import { ask } from "@/lib/agents/ask";
 import { USER_COOKIE, userName } from "@/lib/users";
 
 export const maxDuration = 300;
@@ -14,7 +14,6 @@ export async function POST(req: Request) {
   try {
     return NextResponse.json(await ask(question, user));
   } catch (e) {
-    if (e instanceof AskError) return NextResponse.json({ error: e.message }, { status: 503 });
     return NextResponse.json({ error: `Something went wrong: ${e instanceof Error ? e.message : String(e)}` }, { status: 500 });
   }
 }

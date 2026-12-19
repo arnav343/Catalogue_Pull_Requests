@@ -23,6 +23,11 @@ export async function throwawayDb(tag: string, opts: { lite: boolean }) {
     available,
     /** Creates, migrates and seeds the database, and points the app's db client at it (call before importing app modules). */
     async setUp() {
+      // the app's db client connects when its module is first imported: if a test file imported app code at the top,
+      // the client already points at the configured (demo) database and the test would write there. Refuse.
+      if ((globalThis as { __cprSql?: unknown }).__cprSql) {
+        throw new Error("The app's db client was loaded before setUp() and points at the configured database. Import app modules only after setUp() (use await import(...)).");
+      }
       await admin.unsafe(`create database ${name}`);
       run("scripts/migrate.ts");
       run("scripts/seed.ts");
