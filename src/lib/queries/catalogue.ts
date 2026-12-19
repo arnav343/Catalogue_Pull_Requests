@@ -100,14 +100,18 @@ export type CommitListRow = {
   created_at: string; published_at: string | null; changes: number; products: number; pr_id: number | null;
 }
 
-export async function listCommits(): Promise<CommitListRow[]> {
-  const rows = await db.execute<CommitListRow>(sql`
+export const ACTIVITY_PAGE = 50;
+
+/** One page of commits, newest first; `before` is the id to continue below (keyset, so page 100 is as fast as page 1). */
+export async function listCommits(opts: { before?: number; limit?: number } = {}): Promise<{ rows: CommitListRow[]; next: number | null }> {
+  const limit = opts.limit ?? ACTIVITY_PAGE;
+  const rows = [...await db.execute<CommitListRow>(sql`
     select c.id, c.author, c.author_type, c.message, c.source_ref, c.created_at, c.published_at,
       (select count(*)::int from changes ch where ch.commit_id = c.id) as changes,
       (select count(distinct product_id)::int from changes ch where ch.commit_id = c.id) as products,
       (select pr.id from pull_requests pr where pr.merge_commit_id = c.id limit 1) as pr_id
-    from commits c order by c.id desc`);
-  return [...rows];
+    from commits c ${opts.before ? sql`where c.id < ${opts.before}` : sql``} order by c.id desc limit ${limit + 1}`)];
+  return { rows: rows.slice(0, limit), next: rows.length > limit ? rows[limit - 1].id : null };
 }
 
 export const COMMIT_CHANGES_LIMIT = 300;

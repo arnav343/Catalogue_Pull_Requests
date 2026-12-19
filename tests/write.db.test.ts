@@ -47,6 +47,32 @@ describe.skipIf(!dbUp)("write paths", () => {
     expect((await field(f.productId, "weight_kg")).value).toBe(winner);
   });
 
+  it("overlapping PRs are flagged; 'Update from main' rebases a stale PR and keeps its review decisions", async () => {
+    const [x, y, z] = [await numberField(10), await numberField(11), await numberField(12)];
+    const first = await pr([{ productId: x.productId, attributeKey: "weight_kg", baseValue: x.value, proposedValue: x.value + 1 },
+      { productId: z.productId, attributeKey: "weight_kg", baseValue: z.value, proposedValue: z.value + 3 }]);
+    const second = await pr([
+      { productId: x.productId, attributeKey: "weight_kg", baseValue: x.value, proposedValue: x.value + 2 },
+      { productId: y.productId, attributeKey: "weight_kg", baseValue: y.value, proposedValue: y.value + 2 },
+      { productId: z.productId, attributeKey: "weight_kg", baseValue: z.value, proposedValue: z.value + 3 },
+    ]);
+    expect(await svc.overlappingPrs(second)).toEqual([{ id: first, title: "test", fields: 2 }]);
+    await svc.reviewProduct(second, y.productId, "leave_out");
+    await svc.mergePullRequest(first, { mergedBy: "x" });
+    await expect(svc.mergePullRequest(second, { mergedBy: "y" })).rejects.toThrow(/Update from main/);
+    // x: main now holds x+1 and this PR overwrites it (reported); z: main already holds z+3 (dropped); y: left out, kept
+    const r = await svc.updateFromMain(second);
+    expect(r).toEqual({ rebased: 1, dropped: 1, overwrites: [expect.stringContaining("weight_kg")] });
+    const rows = (await svc.loadPr(second))!.rows;
+    expect(rows.map((q) => [q.productId, q.excluded])).toEqual(expect.arrayContaining([[x.productId, false], [y.productId, true]]));
+    expect(rows).toHaveLength(2);
+    expect(await svc.overlappingPrs(second)).toEqual([]);
+    const res = await svc.mergePullRequest(second, { mergedBy: "y" });
+    expect(res).toMatchObject({ applied: 1, excluded: 1 });
+    expect((await field(x.productId, "weight_kg")).value).toBe(x.value + 2);
+    expect((await field(y.productId, "weight_kg")).value).toBe(y.value);
+  });
+
   it("leave out: the product held back stays as it was, the rest is merged", async () => {
     const [x, y] = [await numberField(1), await numberField(2)];
     const id = await pr([

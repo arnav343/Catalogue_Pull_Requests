@@ -1,11 +1,13 @@
+import Link from "next/link";
 import { connection } from "next/server";
 import { listCommits } from "@/lib/queries/catalogue";
 import { AuthorTypeBadge, Badge, CommitLink, EmptyState, PageHeader, fmtDate, Time } from "@/components/ui";
 import { History } from "lucide-react";
 
-export default async function ActivityPage() {
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ before?: string }> }) {
   await connection();
-  const commits = await listCommits();
+  const before = Number((await searchParams).before) || undefined;
+  const { rows: commits, next } = await listCommits({ before });
   return (
     <div>
       <PageHeader title="Activity" subtitle="Every write to product data is a commit. Newest first." />
@@ -27,6 +29,12 @@ export default async function ActivityPage() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+      {(before || next) && (
+        <div className="mt-3 flex gap-4 text-sm">
+          {before && <Link href="/activity" className="text-accent hover:underline">← Newest</Link>}
+          {next && <Link href={`/activity?before=${next}`} className="text-accent hover:underline">Older commits →</Link>}
         </div>
       )}
     </div>

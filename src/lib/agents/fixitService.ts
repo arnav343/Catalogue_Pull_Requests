@@ -61,6 +61,9 @@ function prDescription(d: RewriteDiagnosis, channelName: string, rule: string, r
   return lines.join("\n");
 }
 
+/** Products per model call when a fix is large (A1). */
+export const FIXIT_BATCH = Number(process.env.FIXIT_BATCH) || 40;
+
 const SYSTEM = `You are the Fix-it agent of a product catalogue system that works like GitHub for product data.
 You fix one failing sales-channel rule by proposing new field values. You never publish anything: you open a pull request that a person reviews.
 Rules:
@@ -180,6 +183,54 @@ async function rewriteAndOpen(ctx: {
   };
   const defaultTitle = `Shorten ${field} to fit ${ctx.channel.name} (${d.targets.length} product${d.targets.length === 1 ? "" : "s"})`;
 
+  // Large fixes: the model rewrites batches of FIXIT_BATCH products (one call can't carry hundreds of rewrites),
+  // each batch checked on its own; what the model can't fix goes to the offline method, then one PR (partial if needed)
+  if (ctx.client && d.targets.length > FIXIT_BATCH) {
+    const accepted: Array<{ sku: string; text: string; reason: string }> = [];
+    let tokensIn = 0, tokensOut = 0;
+    const batches = Math.ceil(d.targets.length / FIXIT_BATCH);
+    for (let b = 0; b < batches; b++) {
+      const part: RewriteDiagnosis = { ...d, targets: d.targets.slice(b * FIXIT_BATCH, (b + 1) * FIXIT_BATCH) };
+      const checkPart = (rewrites: Array<{ sku: string; text: string }>, requireAll = true) =>
+        checkRewrites({ channels: ctx.channels, catalogue: ctx.catalogue, diagnosis: part, rewrites, requireAll });
+      log.add("plan", `Batch ${b + 1} of ${batches}: ${part.targets.length} products`);
+      const tools: AnyTool[] = [
+        {
+          name: "check_rewrites",
+          description: "Check proposed rewrites for this batch: length limit, no added numbers or claims, weight and pack quantity kept, and the impact preview on every sales channel. Returns problems per product.",
+          input: z.object({ rewrites: z.array(z.object({ sku: z.string(), text: z.string() })) }),
+          run: async ({ rewrites }) => {
+            const c = checkPart(rewrites);
+            log.add("check", c.ok ? "Checks passed" : "Checks found problems", describeCheck(c), c.impact);
+            return { content: JSON.stringify({ allPassed: c.ok, perProduct: c.perProduct, missing: c.missing, notPartOfThisBatch: c.unknown, impact: c.impact }) };
+          },
+        },
+        {
+          name: "submit_batch",
+          description: "Submit the rewrites for this batch. Rewrites that fail a check are dropped; the batch is then finished. All batches together become one pull request that a person reviews.",
+          input: z.object({ rewrites: z.array(z.object({ sku: z.string(), text: z.string(), reason: z.string().max(200) })) }),
+          run: async ({ rewrites }: { rewrites: Array<{ sku: string; text: string; reason: string }> }) => {
+            const { passing } = splitPassing(checkPart(rewrites, false), rewrites);
+            accepted.push(...passing);
+            return { content: `${passing.length} of ${part.targets.length} accepted. This batch is done.`, done: true };
+          },
+        },
+      ];
+      const prompt = JSON.stringify({
+        task: `Rewrite ${field} so ${ctx.channel.name} accepts it: "${ctx.rule}". Target at most ${d.max} characters, ideally ${d.max - 20} to ${d.max - 5}. This is batch ${b + 1} of ${batches}; call submit_batch instead of open_pull_request.`,
+        products: part.targets.map((t) => ({ sku: t.sku, currentLength: t.current.length, current: t.current, weightKg: t.facts.weightKg, packQty: t.facts.packQty })),
+      });
+      try {
+        const loop = await runToolLoop({ client: ctx.client, model: agentModel(), system: SYSTEM, prompt, tools, log, maxTurns: 6,
+          describeCall: (_n, inp) => ((inp as { rewrites?: Array<{ sku: string; text: string }> }).rewrites ?? []).map((r) => `${r.sku} (${r.text.length} chars): ${r.text}`).join("\n\n") });
+        tokensIn += loop.tokensIn; tokensOut += loop.tokensOut;
+      } catch (e) {
+        log.add("error", `Batch ${b + 1}: the AI agent failed`, `${e instanceof Error ? e.message : String(e)}. These products go to the offline method.`);
+      }
+    }
+    return offline(accepted, "llm", tokensIn, tokensOut);
+  }
+
   // AI path: the model proposes, our checks verify, the model revises until everything passes
   if (ctx.client) {
     let opened: { id: number | null; c: RewriteCheck } | null = null;
@@ -229,9 +280,14 @@ async function rewriteAndOpen(ctx: {
     }
   }
 
-  // Offline fallback: drop trailing sentences that carry no fact, then the same checks
-  const rewrites: Array<{ sku: string; text: string; reason: string }> = [];
-  for (const t of d.targets) {
+  return offline([], "scripted", 0, 0);
+
+  // Offline fallback (and the end of the batched path): drop trailing sentences that carry no fact for every target
+  // without an accepted rewrite, then the same checks
+  async function offline(seed: Array<{ sku: string; text: string; reason: string }>, mode: string, tokensIn: number, tokensOut: number) {
+  const rewrites: Array<{ sku: string; text: string; reason: string }> = [...seed];
+  const done = new Set(seed.map((r) => r.sku));
+  for (const t of d.targets.filter((x) => !done.has(x.sku))) {
     const text = shortenToFit(t, d.max);
     if (text === null) { log.add("error", `${t.sku}: cannot shorten without losing facts`); continue; }
     const dropped = t.current.length - text.length;
@@ -242,21 +298,22 @@ async function rewriteAndOpen(ctx: {
         return `removed ${dropped} characters: dropped ${gone.length === 1 ? "a part" : "parts"} without a number (“${gone.join("”, “")}”); every number kept`;
       })() });
   }
-  log.add("tool", "Proposes rewrites (offline method: drop closing sentences, or title clauses, without facts)", rewrites.map((r) => `${r.sku} (${r.text.length} chars): ${r.text}`).join("\n\n"));
+  if (rewrites.length > seed.length) log.add("tool", "Proposes rewrites (offline method: drop closing sentences, or title clauses, without facts)", rewrites.slice(seed.length).map((r) => `${r.sku} (${r.text.length} chars): ${r.text}`).join("\n\n"));
   const first = check(rewrites);
   log.add("check", first.ok ? "Checks passed" : "Checks found problems", describeCheck(first), first.impact);
   if (first.ok) {
-    const o = await open(defaultTitle, rewrites, "scripted");
-    return { prId: o.id, fixed: o.c.impact.fixedErrors, tokensIn: 0, tokensOut: 0 };
+    const o = await open(defaultTitle, rewrites, mode);
+    return { prId: o.id, fixed: o.c.impact.fixedErrors, tokensIn, tokensOut };
   }
   // partial PR: one listing the agent can't fix shouldn't hold back the ones it can. Keep the rewrites that pass on
   // their own, list the rest, and check the smaller set again (impact preview included).
   const { passing, leftOut } = splitPassing(first, rewrites);
-  if (!passing.length) return { prId: null, fixed: 0, tokensIn: 0, tokensOut: 0 };
+  if (!passing.length) return { prId: null, fixed: 0, tokensIn, tokensOut };
   log.add("result", `Opening a partial pull request: ${passing.length} of ${d.targets.length} listings`, leftOut.map((l) => `${l.sku}: ${l.why}`).join("\n"));
   const title = `Shorten ${field} to fit ${ctx.channel.name} (${passing.length} of ${d.targets.length} products)`;
-  const o = await open(title, passing, "scripted", leftOut);
-  return { prId: o.id, fixed: o.id ? o.c.impact.fixedErrors : 0, tokensIn: 0, tokensOut: 0 };
+  const o = await open(title, passing, mode, leftOut);
+  return { prId: o.id, fixed: o.id ? o.c.impact.fixedErrors : 0, tokensIn, tokensOut };
+  }
 }
 
 export async function listAgentRuns() {

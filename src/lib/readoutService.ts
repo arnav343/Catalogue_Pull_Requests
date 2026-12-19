@@ -177,9 +177,37 @@ function usable(c: Readout["channels"][number]): boolean {
   return c.verdict !== "too_early" && c.verdict !== "no_data" && c.saleDays >= MIN_SALE_DAYS && !!c.headline?.placebo?.passed;
 }
 
+type AllReadouts = { readouts: ReleaseReadout[]; memory: MemoryRow[]; evidence: RejectionEvidence[]; dataTo: string; ms: number };
+
+/**
+ * What the readouts depend on, in one cheap query: releases, channel rule changes, commits (categories) and the sales
+ * range. While it is unchanged the stored readouts are reused, so /releases doesn't measure every release on every
+ * visit (C2). Kept for at most 10 minutes in case sales are reloaded for the same dates.
+ */
+async function readoutFingerprint(): Promise<string> {
+  const [f] = await db.execute<{ f: string }>(sql`select concat_ws('|',
+    (select count(*) from releases), (select max(published_at) from releases),
+    (select count(*) from channel_contracts), (select max(id) from channel_contracts),
+    (select max(id) from commits), (select min(date) from sales_daily), (select max(date) from sales_daily),
+    (select reltuples::bigint from pg_class where relname = 'sales_daily')) as f`);
+  return f?.f ?? "";
+}
+let readoutsCache: { key: string; at: number; value: Promise<AllReadouts> } | null = null;
+
 /** Every release measured, plus what they teach: pooled effect per kind of change and channel, and the rejection evidence. */
-export async function allReadouts(): Promise<{ readouts: ReleaseReadout[]; memory: MemoryRow[]; evidence: RejectionEvidence[]; dataTo: string; ms: number }> {
+export async function allReadouts(): Promise<AllReadouts> {
   const t0 = performance.now();
+  const key = await readoutFingerprint();
+  if (readoutsCache && readoutsCache.key === key && Date.now() - readoutsCache.at < 600_000) {
+    return { ...(await readoutsCache.value), ms: performance.now() - t0 };
+  }
+  const value = measureAll(t0);
+  readoutsCache = { key, at: Date.now(), value };
+  value.catch(() => { readoutsCache = null; });
+  return value;
+}
+
+async function measureAll(t0: number): Promise<AllReadouts> {
   const ctx = await loadContext();
   const readouts = ctx.releases.map((r) => measureRelease(ctx, r));
   const groups = new Map<string, { kind: string; channel: string; effects: Array<{ lift: number; se: number }>; prIds: number[] }>();

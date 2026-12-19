@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { validId } from "@/lib/ids";
 import { connection } from "next/server";
-import { loadPr, prImpact, revertsOf, rowToProposal, type PrRow } from "@/lib/pr/service";
+import { loadPr, overlappingPrs, prImpact, revertsOf, rowToProposal, staleRows, type PrRow } from "@/lib/pr/service";
 import { computeImpact, drilldown, type Impact } from "@/lib/pr/impact";
 import { prContrast } from "@/lib/pr/contrast";
 import { fuzz, type FuzzReport } from "@/lib/fuzz";
@@ -14,7 +14,7 @@ import { Badge, Box, ChannelIcon, CommitLink, Contrast, EmptyState, FieldName, N
 import { ArrowUp, Bot, CircleCheck, CircleX, Download, Pause, Pencil, SearchX, Sparkles, TriangleAlert, Undo2, Wand2 } from "lucide-react";
 import { fieldName } from "@/lib/values";
 import { KindBadge, StatusBadge } from "../badges";
-import { fixAllSuggestedAction, fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr } from "../actions";
+import { fixAllSuggestedAction, fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr, updateFromMainAction } from "../actions";
 import { SubmitButton } from "@/components/SubmitButton";
 import { prTitle } from "@/lib/queries/search";
 import { productDecision, reviewCounts, suggestFixes, type Decision, type FixSuggestion, type ReviewCounts } from "@/lib/pr/review";
@@ -56,6 +56,9 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   const imageOf = (pid: number) => catalogue.products.get(pid)?.fields.image_url ?? null;
   const unresolved = conflicts.filter((r) => !r.resolution && !r.excluded).length;
   const review = reviewCounts(rows);
+  // other open PRs on the same fields, and fields main changed since this PR was opened (I6)
+  const overlaps = pr.status === "open" ? await overlappingPrs(pr.id) : [];
+  const stale = pr.status === "open" ? staleRows(rows, catalogue).length : 0;
   // suggested fixes are re-checked against the channel rule before they are offered (open PRs only)
   const suggestions = pr.status === "open" ? suggestFixes(channels, impact, rows) : new Map<number, FixSuggestion>();
   const manualFixesOverwritten = rows.filter((r) => !r.excluded && r.conflict && r.resolution === "take_theirs").length;
@@ -97,6 +100,21 @@ export default async function PrPage({ params, searchParams }: { params: Promise
       {pr.description && <p className="mt-3 max-w-4xl whitespace-pre-wrap text-muted">{pr.description}</p>}
       {notice && <Notice flash tone="success" className="mt-3">{notice}</Notice>}
       {error && <Notice flash tone="danger" className="mt-3">{error}</Notice>}
+      {stale > 0 && (
+        <Notice tone="attention" className="mt-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>Main changed {stale} field{stale === 1 ? "" : "s"} of this PR since it was opened, so it can&apos;t be merged as it is.</span>
+            <form action={updateFromMainAction}><input type="hidden" name="id" value={pr.id} />
+              <SubmitButton className={btn("secondary", "sm")} pendingLabel="Updating…">Update from main</SubmitButton></form>
+            <span className="text-xs">Keeps every review decision.</span>
+          </div>
+        </Notice>
+      )}
+      {overlaps.length > 0 && (
+        <Notice tone="info" className="mt-3">
+          Other open pull requests change the same fields: {overlaps.map((o, i) => <span key={o.id}>{i > 0 && ", "}<Link href={`/pull-requests/${o.id}`} className="link">#{o.id}</Link> ({o.fields} field{o.fields === 1 ? "" : "s"})</span>)}. Whichever merges second will need “Update from main”.
+        </Notice>
+      )}
 
       <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_320px]">
         <div className="min-w-0 space-y-4">

@@ -39,7 +39,29 @@ export interface Catalogue {
   provenance: Map<string, Provenance>;
 }
 
+/**
+ * The catalogue as on main. Outside a transaction it is shared between requests until main changes (a new commit, or
+ * a reseed, which gives field_state a new file): a PR page no longer reads every field of every product each time (I1).
+ * The shared copy is frozen, so a caller that tries to change it fails loudly instead of corrupting the next request.
+ * Inside a transaction (merge, update from main) it is always read fresh.
+ */
 export async function loadCatalogue(ex: Executor = db): Promise<Catalogue> {
+  if (ex !== db) return readCatalogue(ex);
+  const [k] = await db.execute<{ k: string }>(sql`select concat_ws('|', (select max(id) from commits), (select max(created_at) from commits),
+    (select relfilenode from pg_class where relname = 'field_state'), (select count(*) from products)) as k`);
+  const key = k?.k ?? "";
+  if (catalogueCache?.key === key) return catalogueCache.value;
+  const value = readCatalogue(db).then((c) => {
+    for (const p of c.products.values()) { Object.freeze(p.fields); Object.freeze(p); }
+    return c;
+  });
+  catalogueCache = { key, value };
+  value.catch(() => { if (catalogueCache?.value === value) catalogueCache = null; });
+  return value;
+}
+let catalogueCache: { key: string; value: Promise<Catalogue> } | null = null;
+
+async function readCatalogue(ex: Executor): Promise<Catalogue> {
   const prods = await ex.select({ id: s.products.id, sku: s.products.sku }).from(s.products);
   const products = new Map<number, ProductState>(prods.map((p) => [p.id, { id: p.id, sku: p.sku, fields: {} }]));
   const provenance = new Map<string, Provenance>();
@@ -130,6 +152,55 @@ export async function prImpact(id: number, ex: Executor = db): Promise<{ impact:
   return { impact: computeImpact(channels, catalogue.products, proposals), channels, catalogue };
 }
 
+/** Fields of an open PR whose value on main is no longer the value the PR was based on. */
+export function staleRows<R extends Pick<PrRow, "productId" | "attributeKey" | "locale" | "baseValue" | "excluded">>(rows: R[], catalogue: Catalogue): R[] {
+  return rows.filter((r) => !r.excluded && !valuesEqual(catalogue.products.get(r.productId)?.fields[feedKey(r.attributeKey, r.locale)] ?? null, r.baseValue));
+}
+
+/** Other open pull requests that change some of the same fields (whichever merges second has to be updated). */
+export async function overlappingPrs(prId: number, ex: Executor = db): Promise<Array<{ id: number; title: string; fields: number }>> {
+  const rows = await ex.execute<{ id: number; title: string; fields: number }>(sql`
+    select o.pr_id as id, pr.title, count(*)::int as fields
+    from pr_changes a
+    join pr_changes o on o.product_id = a.product_id and o.attribute_key = a.attribute_key and o.locale = a.locale and o.pr_id <> a.pr_id and not o.excluded
+    join pull_requests pr on pr.id = o.pr_id and pr.status = 'open'
+    where a.pr_id = ${prId} and not a.excluded
+    group by o.pr_id, pr.title order by o.pr_id`);
+  return [...rows];
+}
+
+/**
+ * Brings an open PR up to date with main without losing the review: every field whose value on main changed gets
+ * main's value as its new base, and every decision (left out, keep ours, custom values) stays. A field main already
+ * holds at the proposed value is dropped. Returns the fields where this PR now overwrites a newer value on main.
+ */
+export async function updateFromMain(prId: number): Promise<{ rebased: number; dropped: number; overwrites: string[] }> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select id from pull_requests where id = ${prId} for update`);
+    await lockMain(tx);
+    const data = await loadPr(prId, tx);
+    if (!data) throw new PrError(`PR #${prId} not found.`);
+    if (data.pr.status !== "open") throw new PrError(`PR #${prId} is ${data.pr.status}.`);
+    const catalogue = await loadCatalogue(tx);
+    let rebased = 0, dropped = 0;
+    const overwrites: string[] = [];
+    for (const r of data.rows) {
+      const main = catalogue.products.get(r.productId)?.fields[feedKey(r.attributeKey, r.locale)] ?? null;
+      if (valuesEqual(main, r.baseValue)) continue;
+      if (!r.conflict && valuesEqual(main, effectiveValue(r))) {
+        await tx.delete(s.prChanges).where(eq(s.prChanges.id, r.id));
+        dropped++;
+        continue;
+      }
+      await tx.update(s.prChanges).set({ baseValue: main }).where(eq(s.prChanges.id, r.id));
+      rebased++;
+      if (!r.excluded && r.resolution !== "take_ours") overwrites.push(`${r.sku} ${feedKey(r.attributeKey, r.locale)}`);
+    }
+    await tx.update(s.pullRequests).set({ baseCommitId: await headCommitId(tx) }).where(eq(s.pullRequests.id, prId));
+    return { rebased, dropped, overwrites };
+  });
+}
+
 /** Merges a PR: one commit, one release. Optionally leaves out every product that breaks a channel. */
 export async function mergePullRequest(id: number, opts: { mergedBy: string; excludeBreaking?: boolean }): Promise<{ commitId: number; applied: number; excluded: number }> {
   return db.transaction(async (tx) => {
@@ -146,8 +217,8 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     if (unresolved) throw new PrError(`${unresolved} conflict${unresolved === 1 ? "" : "s"} still need a decision.`);
 
     const [channels, catalogue] = await Promise.all([loadChannels(tx), loadCatalogue(tx)]);
-    const stale = rows.filter((r) => !r.excluded && !valuesEqual(catalogue.products.get(r.productId)?.fields[feedKey(r.attributeKey, r.locale)] ?? null, r.baseValue));
-    if (stale.length) throw new PrError(`Main changed since this PR was opened (${stale.length} field${stale.length === 1 ? "" : "s"}, e.g. ${stale[0].sku} ${stale[0].attributeKey}). Re-create the PR.`);
+    const stale = staleRows(rows, catalogue);
+    if (stale.length) throw new PrError(`Main changed since this PR was opened (${stale.length} field${stale.length === 1 ? "" : "s"}, e.g. ${stale[0].sku} ${stale[0].attributeKey}). Use “Update from main” on the PR page.`);
 
     let candidates = rows.filter((r) => !r.excluded && r.resolution !== "take_ours");
     // held back: "keep ours" conflict decisions and products left out in review

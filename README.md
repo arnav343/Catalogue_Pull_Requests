@@ -31,7 +31,7 @@ Requirements: Node 20+ (tested on 24) and **Docker Desktop, started before `npm 
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 246 tests: core logic + database tests (skipped if Postgres is not running)
+npm test        # 248 tests: core logic + database tests (skipped if Postgres is not running)
 ```
 
 Already set up before? After pulling, run `npm run db:migrate` (new migrations are additive).

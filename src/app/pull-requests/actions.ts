@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { categoryRemap, csvImport, generateManualEditPr, priceRule, priceRuleProblems, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
-import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, resolveConflictRow, bulkResolveConflicts, reviewProduct, type NewPrRow } from "@/lib/pr/service";
+import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, resolveConflictRow, bulkResolveConflicts, reviewProduct, updateFromMain, type NewPrRow } from "@/lib/pr/service";
 import { USER_COOKIE, userName } from "@/lib/users";
 import { fieldName } from "@/lib/values";
 import { acceptSuggestions, suggestResolutions } from "@/lib/merge/copilotService";
@@ -125,6 +125,23 @@ export async function mergePr(form: FormData) {
   revalidatePath("/", "layout");
   const done = excludeBreaking ? "Merged. The breaking products were left out and keep their current values." : "Merged into main as one commit and one release.";
   redirect(`/pull-requests/${id}?notice=${encodeURIComponent(done)}`);
+}
+
+/** Rebase an open PR on main, keeping every review decision (I6). */
+export async function updateFromMainAction(form: FormData) {
+  const id = Number(form.get("id"));
+  let msg: string;
+  try {
+    const r = await updateFromMain(id);
+    msg = r.rebased + r.dropped === 0 ? "Already up to date with main."
+      : `Updated from main: ${r.rebased} field${r.rebased === 1 ? "" : "s"} rebased${r.dropped ? `, ${r.dropped} dropped (main already has the proposed value)` : ""}. Your review decisions are kept.`
+        + (r.overwrites.length ? ` This PR now overwrites a newer value on main for ${r.overwrites.slice(0, 5).join(", ")}${r.overwrites.length > 5 ? ` and ${r.overwrites.length - 5} more` : ""}: check the diff.` : "");
+  } catch (e) {
+    if (e instanceof PrError) redirect(`/pull-requests/${id}?error=${encodeURIComponent(e.message)}`);
+    throw e;
+  }
+  revalidatePath(`/pull-requests/${id}`);
+  redirect(`/pull-requests/${id}?notice=${encodeURIComponent(msg)}`);
 }
 
 /** Where a review action returns to: the PR page it came from (with its filters), never another site. */
