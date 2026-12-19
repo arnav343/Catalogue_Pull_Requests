@@ -5,13 +5,14 @@ import * as s from "@/db/schema";
 import { lockMain, writeCommit } from "../commits/write";
 import type { ChannelDef, ProductState } from "../channels/engine";
 import type { AttributeDef } from "../seed/catalogue";
-import { feedKey, fieldKey, normalizeValue, provenanceOf, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
+import { feedKey, fieldKey, normalizeValue, parseFeedKey, provenanceOf, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
 import { computeImpact, type Impact, type Proposal } from "./impact";
 import { parseEditValue } from "./generators";
 import { rowDecision, suggestFixes } from "./review";
 import { revertProposals } from "./revert";
 import { countManualOverwrites, summarizeImpact } from "./summary";
 import { inIds } from "@/db/inIds";
+import { recordShadow, type ShadowEntry } from "../merge/shadow";
 
 export type PrKind = (typeof s.prKind.enumValues)[number];
 
@@ -183,10 +184,15 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
     const now = new Date();
     const written = await writeCommit(tx, {
       author: opts.mergedBy, authorType, message: `${pr.title} (PR #${pr.id})`, sourceRef: `PR #${pr.id}`, createdAt: now, publishedAt: now,
-      changes: applied.map(({ productId, attributeKey, locale, proposedValue }) => ({
-        productId, attributeKey, locale, newValue: proposedValue, provenance: restored.get(fieldKey(productId, attributeKey, locale)) ?? null,
-      })),
+      changes: applied.map(({ productId, attributeKey, locale, proposedValue }) => {
+        const k = fieldKey(productId, attributeKey, locale);
+        // in a supplier feed PR, a custom resolution (the team's merged text, a learned fix) is ours, not the supplier's:
+        // it keeps "manual" so the next feed still protects it
+        const ours = pr.kind === "supplier_feed" && customIds.has(`${productId}|${attributeKey}|${locale}`);
+        return { productId, attributeKey, locale, newValue: proposedValue, provenance: restored.get(k) ?? (ours ? "manual" as const : null) };
+      }),
     });
+    if (pr.kind === "supplier_feed" && pr.supplierFeedId) await moveShadow(tx, pr.id, pr.supplierFeedId, rows, excludedIds);
     if (excludedIds.size) await tx.update(s.prChanges).set({ excluded: true }).where(inIds(s.prChanges.id, excludedIds));
     await tx.insert(s.releases).values({ prId: pr.id, publishedAt: now });
     const done = await tx.update(s.pullRequests).set({ status: "merged", mergedAt: now, mergeCommitId: written.commitId, impactSummary: summary })
@@ -195,6 +201,35 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
 
     return { commitId: written.commitId, applied: written.changes.length, excluded: excludedIds.size };
   });
+}
+
+/**
+ * After a supplier feed merge: the shadow moves to what the supplier sent, for every field decided on (taken, kept
+ * ours, custom, learned) and every field the feed sent that needed no row (unchanged, or already equal on main).
+ * Rows left out in review keep the old shadow, so the supplier's change comes back on the next feed.
+ */
+async function moveShadow(tx: Executor, prId: number, feedId: number, rows: Array<{ id: number; productId: number; attributeKey: string; locale: string; excluded: boolean; resolution: string | null; learnedRuleId?: number | null; proposedValue: unknown }>, excludedIds: Set<number>): Promise<void> {
+  const entries: ShadowEntry[] = [];
+  const covered = new Set<string>();
+  for (const r of rows) {
+    covered.add(`${r.productId}|${feedKey(r.attributeKey, r.locale)}`);
+    const leftOut = r.excluded || (excludedIds.has(r.id) && r.resolution !== "take_ours");
+    if (leftOut) continue;
+    const decision = r.resolution === "take_ours" ? "kept_ours" : r.resolution === "custom" ? (r.learnedRuleId ? "learned" : "custom") : "taken";
+    entries.push({ productId: r.productId, attributeKey: r.attributeKey, locale: r.locale, value: normalizeValue(r.proposedValue), decision });
+  }
+  const [feed] = await tx.select({ supplier: s.supplierFeeds.supplier }).from(s.supplierFeeds).where(eq(s.supplierFeeds.id, feedId));
+  const ids = new Map((await tx.select({ id: s.products.id, sku: s.products.sku }).from(s.products).where(eq(s.products.supplier, feed.supplier))).map((p) => [p.sku.toUpperCase(), p.id]));
+  for (const fr of await tx.select({ sku: s.supplierFeedRows.sku, data: s.supplierFeedRows.data }).from(s.supplierFeedRows).where(eq(s.supplierFeedRows.feedId, feedId))) {
+    const productId = ids.get(fr.sku.toUpperCase());
+    if (productId === undefined) continue;
+    for (const [key, v] of Object.entries(fr.data)) {
+      if (covered.has(`${productId}|${key}`)) continue;
+      const { attributeKey, locale } = parseFeedKey(key);
+      entries.push({ productId, attributeKey, locale, value: normalizeValue(v), decision: "taken" });
+    }
+  }
+  await recordShadow(tx, feedId, prId, entries);
 }
 
 /** Each field's provenance just before the given PR was merged (from the last earlier change to that field). */

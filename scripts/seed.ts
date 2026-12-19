@@ -8,6 +8,7 @@ import * as s from "../src/db/schema";
 import { writeCommit } from "../src/lib/commits/write";
 import { buildDataset, channelsAt, dayToDate, dayToIso, LAST_DAY, type Dataset, type SeedCommit } from "../src/lib/seed/dataset";
 import { diffRules } from "../src/lib/contracts";
+import { backfillShadow } from "../src/lib/merge/shadow";
 import { generateSales } from "../src/lib/seed/sales";
 import { feedKey, formatValue } from "../src/lib/values";
 import { applyCommit, type StateMap } from "../src/lib/commits/replay";
@@ -23,7 +24,7 @@ function chunk<T>(items: T[], size = BATCH): T[][] {
 }
 
 async function reset() {
-  await db.execute(dsql`TRUNCATE learned_rules, channel_contracts, agent_runs, bisect_runs, releases, sales_daily, supplier_feed_rows, supplier_feeds, channel_rules, channel_mappings,
+  await db.execute(dsql`TRUNCATE supplier_shadow, learned_rules, channel_contracts, agent_runs, bisect_runs, releases, sales_daily, supplier_feed_rows, supplier_feeds, channel_rules, channel_mappings,
     channels, pr_changes, pull_requests, field_state, changes, commits, products, attributes RESTART IDENTITY CASCADE`);
 }
 
@@ -90,6 +91,8 @@ async function main() {
     const [feed] = await db.insert(s.supplierFeeds).values({ supplier: f.supplier, version: f.version, receivedAt: f.receivedAt }).returning({ id: s.supplierFeeds.id });
     for (const part of chunk(f.rows, 1000)) await db.insert(s.supplierFeedRows).values(part.map((r) => ({ feedId: feed.id, sku: r.sku, data: r.data })));
   }
+  // the supplier shadow (base of the next merge) starts at each supplier's first feed, the initial import
+  await backfillShadow(db);
 
   // SEED_LITE=1 (database tests): no sales rows and no docs/demo-data.md rewrite, so a throwaway database seeds in seconds
   const lite = process.env.SEED_LITE === "1";

@@ -2,7 +2,7 @@
 // One row per day × product × selling channel. A batch is all-or-nothing: any invalid row rejects the whole batch,
 // so a half-imported day can never skew bisect or release results.
 import { z } from "zod";
-import { parseCsv } from "../pr/generators";
+import { parseCsvText } from "../csv";
 
 export const SALES_COLUMNS = ["date", "sku", "channel", "units", "revenue", "rank"] as const;
 export const MAX_ROWS = 50_000;
@@ -28,7 +28,9 @@ const rowSchema = z.object({
 
 /** Turns CSV text (header: date,sku,channel,units,revenue[,rank]) into raw rows for `validateSales`. */
 export function salesFromCsv(text: string): { rows: Record<string, string>[]; errors: string[] } {
-  const table = parseCsv(text.replace(/^\uFEFF/, "")); // Excel saves UTF-8 CSV with a BOM
+  const parsed = parseCsvText(text); // strips the BOM Excel writes, and reports malformed quotes
+  if (parsed.errors.length) return { rows: [], errors: parsed.errors };
+  const table = parsed.rows;
   if (table.length < 2) return { rows: [], errors: ["The CSV needs a header row and at least one data row."] };
   const header = table[0].map((h) => h.trim().toLowerCase());
   const missing = SALES_COLUMNS.filter((c) => c !== "rank" && !header.includes(c));

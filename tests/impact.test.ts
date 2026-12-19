@@ -89,8 +89,9 @@ describe("CSV import", () => {
     const p = all[0];
     const res = csvImport(`sku,net_price,name,colour,bogus\n${p.sku},"7,25",,,\nNOPE-1,1,,,\n${p.sku},abc,,,\n`, ATTRIBUTES, all);
     expect(res.errors).toEqual(expect.arrayContaining([
-      'Unknown column "bogus".', 'Column "name" needs a locale, e.g. name@en.', 'Line 3: unknown SKU "NOPE-1".', 'Line 4: "abc" is not a number for net_price.',
+      'Unknown column "bogus".', 'Column "name" needs a locale, e.g. name@en.', `Line 4 (${p.sku}): "abc" is not a number for Net price (B2B).`,
     ]));
+    expect(res.warnings).toEqual(['Line 3: unknown SKU "NOPE-1" (skipped).']);
     expect(res.proposals).toEqual([{ productId: p.id, attributeKey: "net_price", locale: "", baseValue: p.fields.net_price, proposedValue: 7.25 }]);
   });
 });

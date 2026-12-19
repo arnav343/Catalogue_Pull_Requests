@@ -8,6 +8,7 @@ import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadA
 import { USER_COOKIE, userName } from "@/lib/users";
 import { fieldName } from "@/lib/values";
 import { acceptSuggestions, suggestResolutions } from "@/lib/merge/copilotService";
+import { feedFromCsv, storeFeed, SUPPLIER_NAME } from "@/lib/merge/upload";
 
 async function currentUser() {
   return userName((await cookies()).get(USER_COOKIE)?.value);
@@ -72,10 +73,10 @@ export async function createCsvPr(form: FormData) {
   if (!text) redirect(`${back}&error=${encodeURIComponent("Upload a CSV file or paste CSV text.")}`);
   const [attributes, { products }] = await Promise.all([loadAttributes(), loadCatalogue()]);
   const res = csvImport(text, attributes, [...products.values()]);
-  const blocking = res.errors.filter((e) => !e.includes("will still be proposed"));
-  if (blocking.length) redirect(`${back}&error=${encodeURIComponent(blocking.slice(0, 5).join(" "))}`);
+  if (res.errors.length) redirect(`${back}&error=${encodeURIComponent(res.errors.slice(0, 5).join(" ") + (res.errors.length > 5 ? ` (+${res.errors.length - 5} more)` : ""))}`);
   const name = file instanceof File && file.size > 0 && file.name ? file.name : "pasted CSV";
-  await create("bulk_import", `Bulk import: ${name} (${res.rows} rows)`, res.proposals, back);
+  const note = res.warnings.length ? `Skipped while importing:\n${res.warnings.map((w) => `- ${w}`).join("\n")}` : undefined;
+  await create("bulk_import", `Bulk import: ${name} (${res.rows} rows)`, res.proposals, back, note);
 }
 
 /** "Single product edit" on /pull-requests/new: check the SKU, then open the product's edit form. */
@@ -282,4 +283,20 @@ export async function acceptAllSuggestions(form: FormData) {
   const n = await acceptSuggestions(prId, { minConfidence: min });
   revalidatePath("/", "layout");
   redirect(`/pull-requests/${prId}?tab=conflicts&notice=${encodeURIComponent(`Accepted ${n} suggestion${n === 1 ? "" : "s"}. Review them below; you can still change any of them before merging.`)}`);
+}
+
+/** Supplier feed upload: the file becomes the supplier's next feed version (nothing changes until its PR is merged). */
+export async function uploadFeed(form: FormData) {
+  const back = "/supplier-feeds";
+  const supplier = str(form, "supplier");
+  const file = form.get("file");
+  if (!SUPPLIER_NAME.test(supplier)) redirect(withError(back, "Supplier name: letters, digits, spaces, dots, dashes or underscores (up to 40)."));
+  if (!(file instanceof File) || file.size === 0) redirect(withError(back, "Choose a CSV file."));
+  if (file.size > 20_000_000) redirect(withError(back, "The file is over 20 MB: split it, or send it through the API."));
+  const parsed = feedFromCsv(await file.text(), await loadAttributes());
+  if (parsed.errors.length || !parsed.rows.length) redirect(withError(back, (parsed.errors.length ? parsed.errors : ["No product rows in the file."]).slice(0, 5).join(" ")));
+  const { version } = await storeFeed(supplier, parsed.rows);
+  revalidatePath("/", "layout");
+  const note = `Supplier ${supplier} v${version}: ${parsed.rows.length} rows stored.` + (parsed.warnings.length ? ` ${parsed.warnings.length} note${parsed.warnings.length === 1 ? "" : "s"}: ${parsed.warnings.slice(0, 3).join(" ")}${parsed.warnings.length > 3 ? " …" : ""}` : "");
+  redirect(`${back}?notice=${encodeURIComponent(note)}`);
 }

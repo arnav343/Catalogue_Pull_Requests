@@ -7,6 +7,7 @@ import { createPullRequest, loadCatalogue, PrError, type NewPrRow } from "../pr/
 import { mergeFeed, type FeedMergeResult, type FeedRow } from "./threeWay";
 import { replayOnFeedRows } from "../learn/service";
 import { inIds } from "@/db/inIds";
+import { shadowRows } from "./shadow";
 
 export async function loadFeedRows(feedId: number): Promise<FeedRow[]> {
   const rows = await db.select().from(s.supplierFeedRows).where(eq(s.supplierFeedRows.feedId, feedId)).orderBy(asc(s.supplierFeedRows.sku));
@@ -25,8 +26,10 @@ export async function previewFeedMerge(feedId: number): Promise<{ feed: typeof s
   const [feed] = await db.select().from(s.supplierFeeds).where(eq(s.supplierFeeds.id, feedId));
   if (!feed) return null;
   const previous = await previousFeed(feed);
+  // base = the supplier shadow (what we last accepted per field), not the previous file: a skipped, partly merged or
+  // closed feed version then never loses a supplier change
   const [next, prevRows, catalogue, allProducts] = await Promise.all([
-    loadFeedRows(feed.id), previous ? loadFeedRows(previous.id) : Promise.resolve([]), loadCatalogue(),
+    loadFeedRows(feed.id), shadowRows(feed.supplier), loadCatalogue(),
     db.select({ id: s.products.id, sku: s.products.sku, supplier: s.products.supplier }).from(s.products),
   ]);
   const ids = new Set(allProducts.filter((p) => p.supplier === feed.supplier).map((p) => p.id));
@@ -38,11 +41,12 @@ export async function previewFeedMerge(feedId: number): Promise<{ feed: typeof s
 
 export async function listFeeds() {
   const feeds = await db.execute<{
-    id: number; supplier: string; version: number; received_at: string; rows: number; pr_id: number | null; pr_status: string | null;
+    id: number; supplier: string; version: number; received_at: string; rows: number; pr_id: number | null; pr_status: string | null; imported: boolean;
   }>(sql`
     select f.id, f.supplier, f.version, f.received_at,
       (select count(*)::int from supplier_feed_rows r where r.feed_id = f.id) as rows,
-      pr.id as pr_id, pr.status::text as pr_status
+      pr.id as pr_id, pr.status::text as pr_status,
+      exists (select 1 from supplier_shadow sh where sh.feed_id = f.id and sh.decision = 'imported') as imported
     from supplier_feeds f
     left join lateral (select id, status from pull_requests p where p.supplier_feed_id = f.id order by p.id desc limit 1) pr on true
     order by f.supplier, f.version`);

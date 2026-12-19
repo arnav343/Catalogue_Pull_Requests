@@ -10,6 +10,8 @@ import { loadAttributes, loadCatalogue, loadChannels, lockOpenPr } from "../pr/s
 import { feedKey, fieldKey, formatValue, normalizeValue, type Value } from "../values";
 import { StepLog } from "../agents/runtime";
 import { buildMemory, checkMerged, suggest, type Confidence, type Suggestion } from "./copilot";
+import { activeRules } from "../learn/service";
+import { checkAttributeValue } from "../attributeRules";
 
 export const COPILOT_AUTHOR = "Merge copilot";
 
@@ -72,6 +74,10 @@ export async function suggestResolutions(prId: number, requestedBy: string): Pro
         where (fs.product_id, fs.attribute_key, fs.locale) in (${sql.join(rows.map((r) => sql`(${r.productId}, ${r.attributeKey}, ${r.locale})`), sql`, `)})`) : Promise.resolve([]),
     ]);
     const typeOf = new Map(attributes.map((a) => [a.key, a.type]));
+    const attrOf = new Map(attributes.map((a) => [a.key, a]));
+    // the team's active learned fixes for this supplier: tried first to explain a manual fix (fix rebase)
+    const [feed] = pr.supplierFeedId ? await db.select({ supplier: s.supplierFeeds.supplier }).from(s.supplierFeeds).where(eq(s.supplierFeeds.id, pr.supplierFeedId)) : [];
+    const rules = feed ? await activeRules(feed.supplier) : [];
     const authorOf = new Map([...authors].map((a) => [fieldKey(a.product_id, a.attribute_key, a.locale), a.author]));
     const limits = maxLengths(channels);
 
@@ -81,6 +87,8 @@ export async function suggestResolutions(prId: number, requestedBy: string): Pro
       out.set(r.id, suggest({
         field, attributeType: typeOf.get(r.attributeKey) ?? "text", base: normalizeValue(r.base), theirs: normalizeValue(r.theirs), ours: normalizeValue(r.ours),
         provenance: catalogue.provenance.get(fieldKey(r.productId, r.attributeKey, r.locale)), lastChangedBy: authorOf.get(fieldKey(r.productId, r.attributeKey, r.locale)) ?? "The team",
+        rules: rules.filter((x) => x.attributeKey === r.attributeKey && x.locale === r.locale).map((x) => x.transform),
+        validate: (v) => { const a = attrOf.get(r.attributeKey); return a ? checkAttributeValue(a, v) : null; },
       }, memory, limits.get(field)));
     }
 

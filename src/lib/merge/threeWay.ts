@@ -12,7 +12,7 @@ export type MergeOutcome =
 /**
  * - theirs == base           → keep ours (no supplier change)
  * - ours == theirs           → no-op
- * - provenance is manual     → conflict (the supplier changed a field the team fixed by hand)
+ * - provenance manual/agent  → conflict (the supplier changed a field the team fixed by hand or approved)
  * - theirs is empty          → conflict (the supplier sends an empty value: clearing a field is never automatic)
  * - ours == base             → take theirs (clean supplier update)
  * - otherwise                → conflict (both sides changed it differently)
@@ -20,7 +20,8 @@ export type MergeOutcome =
 export function threeWayMerge(base: Value, theirs: Value, ours: Value, provenance: Provenance | undefined): MergeOutcome {
   if (valuesEqual(theirs, base)) return { kind: "keep_ours" };
   if (valuesEqual(ours, theirs)) return { kind: "noop" };
-  if (provenance === "manual") return { kind: "conflict", reason: "manual_fix" };
+  // a value a person set, or an agent fix a person approved, is never overwritten without asking
+  if (provenance === "manual" || provenance === "agent") return { kind: "conflict", reason: "manual_fix" };
   if (theirs === null) return { kind: "conflict", reason: "supplier_cleared" };
   if (valuesEqual(ours, base)) return { kind: "take_theirs" };
   return { kind: "conflict", reason: "both_changed" };
@@ -69,22 +70,25 @@ export function mergeFeed(input: {
   /** SKUs that exist in the catalogue under another supplier. */
   foreignSkus?: ReadonlySet<string>;
 }): FeedMergeResult {
-  const prev = new Map(input.previous.map((r) => [r.sku, r.data]));
-  const ours = new Map(input.catalogue.map((p) => [p.sku, p]));
+  // SKUs match case-insensitively: a supplier file with "kop-1001" means our KOP-1001
+  const up = (sku: string) => sku.toUpperCase();
+  const prev = new Map(input.previous.map((r) => [up(r.sku), r.data]));
+  const ours = new Map(input.catalogue.map((p) => [up(p.sku), p]));
+  const foreignSkus = new Set([...(input.foreignSkus ?? [])].map(up));
   const result: FeedMergeResult = { updates: [], conflicts: [], additions: [], missing: [], dropped: [], foreign: [], caughtUp: [], stats: { compared: 0, keptOurs: 0, noop: 0, updates: 0, conflicts: 0, manualProtected: 0, caughtUp: 0, plainImportOverwrites: 0, manualKeptAutomatically: 0 } };
 
   for (const row of input.next) {
-    const product = ours.get(row.sku);
+    const product = ours.get(up(row.sku));
     if (!product) {
-      if (input.foreignSkus?.has(row.sku)) result.foreign.push(row.sku);
+      if (foreignSkus.has(up(row.sku))) result.foreign.push(row.sku);
       else result.additions.push(row);
       continue;
     }
-    const baseRow = prev.get(row.sku) ?? {};
+    const baseRow = prev.get(up(row.sku)) ?? {};
     for (const [key, base] of Object.entries(baseRow)) {
       if (key in row.data || base === null) continue;
       const { attributeKey, locale } = parseFeedKey(key);
-      result.dropped.push({ sku: row.sku, productId: product.id, key, attributeKey, locale, base, theirs: null, ours: product.fields[key] ?? null, outcome: { kind: "keep_ours" } });
+      result.dropped.push({ sku: product.sku, productId: product.id, key, attributeKey, locale, base, theirs: null, ours: product.fields[key] ?? null, outcome: { kind: "keep_ours" } });
     }
     for (const [key, theirs] of Object.entries(row.data)) {
       const { attributeKey, locale } = parseFeedKey(key);
@@ -92,9 +96,9 @@ export function mergeFeed(input: {
       const cur = product.fields[key] ?? null;
       const prov = input.provenance.get(fieldKey(product.id, attributeKey, locale));
       const outcome = threeWayMerge(base, theirs ?? null, cur, prov);
-      const fm: FieldMerge = { sku: row.sku, productId: product.id, key, attributeKey, locale, base, theirs: theirs ?? null, ours: cur, outcome };
+      const fm: FieldMerge = { sku: product.sku, productId: product.id, key, attributeKey, locale, base, theirs: theirs ?? null, ours: cur, outcome };
       result.stats.compared++;
-      const manualDiffers = prov === "manual" && !valuesEqual(cur, theirs ?? null);
+      const manualDiffers = (prov === "manual" || prov === "agent") && !valuesEqual(cur, theirs ?? null);
       if (manualDiffers) result.stats.plainImportOverwrites++;
       if (outcome.kind === "keep_ours") { result.stats.keptOurs++; if (manualDiffers) result.stats.manualKeptAutomatically++; }
       else if (outcome.kind === "noop") {
@@ -108,8 +112,8 @@ export function mergeFeed(input: {
       }
     }
   }
-  const inNext = new Set(input.next.map((r) => r.sku));
-  result.missing = input.catalogue.filter((p) => !inNext.has(p.sku)).map((p) => p.sku).sort();
+  const inNext = new Set(input.next.map((r) => up(r.sku)));
+  result.missing = input.catalogue.filter((p) => !inNext.has(up(p.sku))).map((p) => p.sku).sort();
   result.foreign.sort();
   return result;
 }

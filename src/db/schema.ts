@@ -245,6 +245,21 @@ export const supplierFeedRows = pgTable("supplier_feed_rows", {
   data: jsonb("data").$type<Record<string, unknown>>().notNull(),
 }, (t) => [index("supplier_feed_rows_feed_idx").on(t.feedId, t.sku)]);
 
+// Supplier shadow ("vendor branch"): per field, the last value we accepted or decided on from the supplier's feed.
+// It is the base of the next three-way merge, so skipped, partial and closed merges never lose a supplier change,
+// and a field whose current value differs from the shadow is ours (protected) whatever its provenance label says.
+export const supplierShadow = pgTable("supplier_shadow", {
+  productId: integer("product_id").notNull().references(() => products.id),
+  attributeKey: text("attribute_key").notNull(),
+  locale: text("locale").notNull().default(""),
+  value: jsonb("value"),
+  feedId: integer("feed_id").references(() => supplierFeeds.id),
+  prId: integer("pr_id"),
+  /** imported (initial load) | taken | kept_ours | custom | learned */
+  decision: text("decision").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.productId, t.attributeKey, t.locale] })]);
+
 export const salesDaily = pgTable("sales_daily", {
   date: date("date").notNull(),
   productId: integer("product_id").notNull().references(() => products.id),

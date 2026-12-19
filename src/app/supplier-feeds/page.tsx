@@ -6,7 +6,7 @@ import { listFeeds, previewFeedMerge } from "@/lib/merge/service";
 import { naiveOverwrites } from "@/lib/merge/threeWay";
 import { Badge, Box, PageHeader, Notice, Time, btn } from "@/components/ui";
 import { formatValue } from "@/lib/values";
-import { createFeedPr } from "../pull-requests/actions";
+import { createFeedPr, uploadFeed } from "../pull-requests/actions";
 
 type SP = Promise<Record<string, string | string[] | undefined>>;
 
@@ -14,19 +14,36 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
   await connection();
   const sp = await searchParams;
   const error = typeof sp.error === "string" ? sp.error : null;
+  const notice = typeof sp.notice === "string" ? sp.notice : null;
   const feeds = await listFeeds();
   const latest = new Map<string, number>();
   for (const f of feeds) latest.set(f.supplier, Math.max(latest.get(f.supplier) ?? 0, f.version));
-  // A merged feed is not previewed again: comparing it with main after the merge would show its own changes as conflicts.
-  const pending = feeds.filter((f) => f.version === latest.get(f.supplier) && f.version > 1 && f.pr_status !== "merged");
+  // The latest version of each supplier is previewed against the supplier shadow (what we last accepted per field), so a
+  // skipped version loses nothing and a new supplier's first feed can be merged. Not previewed: merged feeds and the
+  // initial import the shadow was built from.
+  const pending = feeds.filter((f) => f.version === latest.get(f.supplier) && f.pr_status !== "merged" && !f.imported);
   const previews = new Map(await Promise.all(pending.map(async (f) => [f.id, await previewFeedMerge(f.id)] as const)));
 
   return (
     <div>
-      <PageHeader title="Supplier feeds" subtitle="New feed versions are merged three ways: previous feed (base), new feed (theirs) and main (ours). Manual fixes are never overwritten silently." />
+      <PageHeader title="Supplier feeds" subtitle="New feed versions are merged three ways: what we last accepted from the supplier (base), the new feed (theirs) and main (ours). Manual fixes are never overwritten silently." />
       {error && <Notice flash tone="danger" className="mb-4">{error}</Notice>}
+      {notice && <Notice flash tone="success" className="mb-4">{notice}</Notice>}
+      <div className="mb-4"><Box title="Upload a supplier feed">
+        <form action={uploadFeed} className="flex flex-wrap items-end gap-3 p-4">
+          <label className="text-sm">Supplier<br />
+            <input name="supplier" required list="suppliers" maxLength={40} placeholder="A" className="mt-1 w-40 rounded-md border border-border bg-canvas px-2 py-1" />
+            <datalist id="suppliers">{[...new Set(feeds.map((f) => f.supplier))].map((x) => <option key={x} value={x} />)}</datalist>
+          </label>
+          <label className="text-sm">CSV file<br /><input name="file" type="file" accept=".csv,text/csv,text/plain" required className="mt-1 text-sm" /></label>
+          <SubmitButton className={btn("secondary")} pendingLabel="Reading the file…">Upload as the next version</SubmitButton>
+          <p className="basis-full text-xs text-muted">
+            A <code>sku</code> column plus attribute columns by key or name (<code>net_price</code>, <code>Net price</code>, <code>name@en</code>, <code>Name (fr)</code>). Comma, semicolon or tab; decimal comma or point. A bad value leaves that field out and is listed; nothing changes on main until the feed&apos;s pull request is merged. Also: <code>POST /api/supplier-feeds?supplier=A</code> with the CSV as body.
+          </p>
+        </form>
+      </Box></div>
       <div className="space-y-4">
-        {["A", "B", "C"].filter((sup) => feeds.some((f) => f.supplier === sup)).map((sup) => (
+        {[...new Set(feeds.map((f) => f.supplier))].sort().map((sup) => (
           <Box key={sup} title={`Supplier ${sup}`}>
             {feeds.filter((f) => f.supplier === sup).map((f) => {
               const p = previews.get(f.id);

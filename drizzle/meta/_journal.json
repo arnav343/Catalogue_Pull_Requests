@@ -64,6 +64,13 @@
       "when": 1797672081242,
       "tag": "0008_revert_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797676103681,
+      "tag": "0009_supplier_shadow",
+      "breakpoints": true
     }
   ]
 }

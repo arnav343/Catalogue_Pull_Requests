@@ -1,6 +1,7 @@
 // Pure generators that turn a bulk-change request into proposals against the current catalogue.
 import type { ProductState } from "../channels/engine";
 import { checkAttributeValue } from "../attributeRules";
+import { coerceValue, detectDecimal, mapHeader, parseCsvText } from "../csv";
 import type { AttributeDef } from "../seed/catalogue";
 import { round2 } from "../seed/rng";
 import { feedKey, parseFeedKey, valuesEqual, type Value } from "../values";
@@ -53,77 +54,55 @@ export function valueRename(products: ProductState[], attr: AttributeDef, from: 
 }
 
 /** Minimal CSV parser: quoted fields, "" escapes, comma or semicolon delimiter (detected from the header). */
+/** Rows of a CSV text (see parseCsvText for the rules); malformed quotes are reported by parseCsvText. */
 export function parseCsv(text: string): string[][] {
-  const src = text.replace(/^﻿/, "");
-  const firstLine = src.split(/\r?\n/, 1)[0] ?? "";
-  const delim = firstLine.includes(";") && !firstLine.includes(",") ? ";" : ",";
-  const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') { cell += '"'; i++; }
-      else if (ch === '"') quoted = false;
-      else cell += ch;
-    } else if (ch === '"') quoted = true;
-    else if (ch === delim) { row.push(cell); cell = ""; }
-    else if (ch === "\n" || ch === "\r") {
-      if (ch === "\r" && src[i + 1] === "\n") i++;
-      row.push(cell); rows.push(row); row = []; cell = "";
-    } else cell += ch;
-  }
-  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter((r) => r.some((c) => c.trim() !== ""));
+  return parseCsvText(text).rows;
 }
 
-export interface CsvResult { proposals: Proposal[]; errors: string[]; rows: number }
+export interface CsvResult { proposals: Proposal[]; errors: string[]; warnings: string[]; rows: number }
 
 /**
- * Bulk import from CSV. Header: `sku` plus attribute columns ("net_price", "name@en", ...).
- * Empty cells mean "no change". Numbers accept a decimal comma.
+ * CSV import: header "sku" plus attribute columns ("net_price", "Net price", "name@en"). Values are typed per attribute
+ * with one decimal separator for the whole file. Errors (malformed quotes, bad values, a field twice) block the
+ * import; unknown SKUs are skipped with a warning so one discontinued product doesn't block a whole supplier file.
+ * Empty cells mean no change.
  */
 export function csvImport(text: string, attributes: AttributeDef[], products: ProductState[]): CsvResult {
-  const rows = parseCsv(text);
-  const errors: string[] = [];
-  if (rows.length < 2) return { proposals: [], errors: ["The CSV needs a header row and at least one data row."], rows: 0 };
+  const parsed = parseCsvText(text);
+  const errors = [...parsed.errors], warnings: string[] = [];
+  const rows = parsed.rows;
+  if (rows.length < 2) return { proposals: [], errors: [...errors, "The CSV needs a header row and at least one data row."], warnings, rows: 0 };
   const header = rows[0].map((h) => h.trim());
-  if (header[0]?.toLowerCase() !== "sku") return { proposals: [], errors: ['The first column must be "sku".'], rows: 0 };
+  if (header[0]?.toLowerCase() !== "sku") return { proposals: [], errors: [...errors, 'The first column must be "sku".'], warnings, rows: 0 };
 
-  const attrs = new Map(attributes.map((a) => [a.key, a]));
   const columns = header.slice(1).map((h) => {
-    const { attributeKey, locale } = parseFeedKey(h);
-    const a = attrs.get(attributeKey);
-    if (!a) { errors.push(`Unknown column "${h}".`); return null; }
-    if (a.translatable && !LOCALES.includes(locale)) { errors.push(`Column "${h}" needs a locale, e.g. ${attributeKey}@en.`); return null; }
-    if (!a.translatable && locale) { errors.push(`Column "${h}": ${attributeKey} is not translatable.`); return null; }
-    return { key: feedKey(attributeKey, locale), attr: a };
+    const m = mapHeader(h, attributes, LOCALES);
+    if ("error" in m) { errors.push(`${m.error}.`); return null; }
+    return { key: feedKey(m.attr.key, m.locale), attr: m.attr };
   });
+  const decimal = detectDecimal(rows.slice(1).flatMap((r) => columns.map((c, i) => (c?.attr.type === "number" ? r[i + 1] ?? "" : ""))));
 
-  const bySku = new Map(products.map((p) => [p.sku, p]));
+  const bySku = new Map(products.map((p) => [p.sku.toUpperCase(), p]));
+  const seen = new Set<string>();
   const out: Proposal[] = [];
   rows.slice(1).forEach((r, n) => {
-    const line = n + 2;
-    const p = bySku.get(r[0]?.trim() ?? "");
-    if (!p) { errors.push(`Line ${line}: unknown SKU "${r[0]}".`); return; }
+    const line = parsed.lines[n + 1];
+    const sku = (r[0] ?? "").trim();
+    const p = bySku.get(sku.toUpperCase());
+    if (!p) { warnings.push(`Line ${line}: unknown SKU "${sku}" (skipped).`); return; }
     columns.forEach((col, i) => {
-      const raw = (r[i + 1] ?? "").trim();
-      if (!col || raw === "") return;
-      let v: Value = raw;
-      if (col.attr.type === "number") {
-        const n = Number(raw.replace(",", "."));
-        if (!Number.isFinite(n)) { errors.push(`Line ${line}: "${raw}" is not a number for ${col.key}.`); return; }
-        v = n;
-      }
-      const bad = col.attr.type === "enum" ? null : checkAttributeValue(col.attr, v);
-      if (bad) { errors.push(`Line ${line} (${r[0]}): ${bad}.`); return; }
-      if (col.attr.type === "enum" && col.attr.options && !col.attr.options.includes(raw)) {
-        errors.push(`Line ${line}: "${raw}" is not an allowed value for ${col.key} (it will still be proposed).`);
-      }
-      const prop = proposal(p, col.key, v);
+      if (!col) return;
+      const c = coerceValue(col.attr, r[i + 1] ?? "", decimal);
+      if ("error" in c) { errors.push(`Line ${line} (${p.sku}): ${c.error}.`); return; }
+      if (c.value === null) return;
+      const k = `${p.id}|${col.key}`;
+      if (seen.has(k)) { errors.push(`Line ${line}: ${p.sku} ${col.key} appears more than once; keep one row per product.`); return; }
+      seen.add(k);
+      const prop = proposal(p, col.key, c.value);
       if (prop) out.push(prop);
     });
   });
-  return { proposals: out, errors, rows: rows.length - 1 };
+  return { proposals: out, errors, warnings, rows: rows.length - 1 };
 }
 
 // ---- single-product edit (manual_edit) ----

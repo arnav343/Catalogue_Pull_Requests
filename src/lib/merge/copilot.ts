@@ -3,7 +3,8 @@
 // formatting, and merges free text so the team's wording stays and the supplier's new facts are added.
 // Every suggestion is checked (no invented numbers, the team's facts kept) and a person still accepts it.
 import { numbersIn, splitSentences } from "../agents/fixit";
-import type { Provenance, Value } from "../values";
+import { applyTransform, describeTransform, inferTextTransform, type Transform } from "../learn/fixMiner";
+import { valuesEqual, type Provenance, type Value } from "../values";
 
 export type Confidence = "high" | "medium" | "low";
 
@@ -24,6 +25,10 @@ export interface ConflictInput {
   ours: Value;             // main
   provenance: Provenance | undefined;
   lastChangedBy: string;
+  /** The team's active learned fixes for this supplier and field (tried first to explain ours). */
+  rules?: Transform[];
+  /** Type, allowed-value and catalogue-contract check for a value; returns a problem or null. */
+  validate?: (v: Value) => string | null;
 }
 
 /** Past decisions per field: how often the team kept its value or took the supplier's. */
@@ -49,7 +54,27 @@ const words = (s: string) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 export function isFormattingOnly(base: string, theirs: string): boolean {
   const b = words(base), t = words(theirs);
   if (b.length !== t.length || b.length === 0) return false;
-  return t.every((w, i) => w === b[i] || (w.length >= 2 && b[i].startsWith(w)));
+  const numeric = (w: string) => /\d/.test(w);
+  // a number is never "formatting": "Pack of 100" → "Pack of 10" and "400 mm" → "40 mm" are real changes
+  return t.every((w, i) => w === b[i] || (!numeric(w) && !numeric(b[i]) && w.length >= 2 && b[i].startsWith(w)));
+}
+
+/** Two sentences about the same thing: mostly the same words (ignoring numbers). */
+function nearDuplicate(a: string, b: string): boolean {
+  const wa = new Set(words(a).filter((w) => !/\d/.test(w))), wb = new Set(words(b).filter((w) => !/\d/.test(w)));
+  if (!wa.size || !wb.size) return false;
+  const common = [...wa].filter((w) => wb.has(w)).length;
+  return common / Math.min(wa.size, wb.size) >= 0.6;
+}
+
+/** The fixed value, when ours is the team's fix of base (a learned rule, or an edit we can infer) applied to theirs. */
+export function rebaseFix(base: Value, ours: Value, theirs: Value, rules: Transform[] = []): { value: Value; transform: Transform; learned: boolean } | null {
+  const learned = rules.find((t) => valuesEqual(applyTransform(t, base), ours));
+  const t = learned ?? inferTextTransform(base, ours);
+  if (!t) return null;
+  const value = applyTransform(t, theirs);
+  if (value === null || valuesEqual(value, theirs)) return null;
+  return { value, transform: t, learned: !!learned };
 }
 
 const norm = (s: string) => words(s).join(" ");
@@ -60,10 +85,15 @@ export function newSentences(base: string, theirs: string, ours: string): string
   return splitSentences(theirs).filter((s) => !known.has(norm(s)) && words(s).length > 0);
 }
 
-/** Offline merge: our text plus the supplier's genuinely new sentences. Null when the supplier adds nothing. */
+/**
+ * Offline merge: our text plus the supplier's genuinely new sentences. Null when the supplier adds nothing, or when a
+ * "new" sentence restates one of ours differently ("5-ply" vs "3-ply"): that is a contradiction for a person.
+ */
 export function sentenceMerge(base: string, theirs: string, ours: string): { merged: string; added: string[] } | null {
   const added = newSentences(base, theirs, ours);
   if (!added.length) return null;
+  const mine = splitSentences(ours);
+  if (added.some((a) => mine.some((m) => nearDuplicate(a, m)))) return null;
   return { merged: `${ours.trim()} ${added.join(" ")}`, added };
 }
 
@@ -86,12 +116,34 @@ const pct = (a: number, b: number) => `${a} of ${b}`;
 
 /** Deterministic suggestion for one conflict (the AI may later replace a custom merge with a better-worded one). */
 export function suggest(c: ConflictInput, memory: Memory, maxLength?: number): Suggestion {
+  return checked(c, rawSuggest(c, memory, maxLength));
+}
+
+/** Nothing gets "high" unless its value passes the type, allowed-value and contract checks and is plausible. */
+function checked(c: ConflictInput, s: Suggestion): Suggestion {
+  const value: Value = s.resolution === "custom" ? (s.customValue ?? null) : s.resolution === "take_theirs" ? c.theirs : c.ours;
+  const problem = c.validate?.(value) ?? null;
+  if (problem) {
+    return s.resolution === "take_ours" ? { ...s, confidence: "low", reason: `${s.reason} Note: our value fails a check too (${problem}).` }
+      : { resolution: "take_ours", confidence: "low", source: "analysis", reason: `The supplier's value fails a check (${problem}), so keep ours until it is corrected.` };
+  }
+  if (s.resolution === "take_theirs" && typeof c.theirs === "number") {
+    const ref = typeof c.ours === "number" && c.ours !== 0 ? c.ours : typeof c.base === "number" && c.base !== 0 ? c.base : null;
+    const ratio = ref ? Math.abs(c.theirs / ref) : 1;
+    if (ratio >= 10 || ratio <= 0.1) return { ...s, confidence: "low", reason: `The supplier's value is ${ratio >= 10 ? `${Math.round(ratio)}× ours` : `1/${Math.round(1 / ratio)} of ours`}: probably a unit or typing error. Check before taking it.` };
+  }
+  return s;
+}
+
+function rawSuggest(c: ConflictInput, memory: Memory, maxLength?: number): Suggestion {
   // 1. memory: the team decided this field the same way at least 3 times, 90% or more
   const m = memory.get(c.field);
   if (m) {
     const total = m.take_ours + m.take_theirs + m.custom;
     const [best, n] = m.take_ours >= m.take_theirs ? ["take_ours", m.take_ours] as const : ["take_theirs", m.take_theirs] as const;
-    if (total >= 3 && n / total >= 0.9 && !(best === "take_theirs" && c.provenance === "manual")) {
+    // decisions on manual fixes only say something about manual fixes: "keep ours" needs one now as well
+    const manual = c.provenance === "manual" || c.provenance === "agent";
+    if (total >= 3 && n / total >= 0.9 && (best === "take_ours" ? manual : !manual)) {
       return {
         resolution: best, confidence: "high", source: "memory",
         reason: `Learned from earlier feeds: for ${c.field} the team chose “${best === "take_ours" ? "keep ours" : "take supplier"}” in ${pct(n, total)} conflicts.`,
@@ -113,8 +165,16 @@ export function suggest(c: ConflictInput, memory: Memory, maxLength?: number): S
     }
   }
 
-  // 3. everything else: protect manual fixes, otherwise the supplier is the source of truth
-  if (c.provenance === "manual") {
+  // 3. fix rebase: ours is the team's fix of base (a learned rule, or an edit we can read off). Apply the same fix to
+  //    the supplier's new value, so both the supplier's change and the team's fix are kept.
+  const rb = rebaseFix(c.base, c.ours, c.theirs, c.rules);
+  if (rb && typeof rb.value === "string" && checkMerged(rb.value, String(c.ours ?? ""), String(c.theirs ?? ""), maxLength).filter((p) => !p.startsWith("Drops numbers")).length === 0) {
+    return { resolution: "custom", customValue: rb.value, confidence: "high", source: "analysis",
+      reason: `${rb.learned ? "A learned fix" : `${c.lastChangedBy}'s edit`} (${describeTransform(rb.transform)}) applied to the supplier's new value: the supplier's change and the team's fix are both kept.` };
+  }
+
+  // 4. everything else: protect manual fixes, otherwise the supplier is the source of truth
+  if (c.provenance === "manual" || c.provenance === "agent") {
     return { resolution: "take_ours", confidence: "medium", source: "analysis",
       reason: `${c.lastChangedBy} corrected this by hand, and the supplier now sends “${String(c.theirs)}”, which differs from both the old feed and the fix. Keep ours and ask the supplier to correct their data.` };
   }

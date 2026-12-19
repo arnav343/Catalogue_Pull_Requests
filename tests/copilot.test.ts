@@ -1,6 +1,6 @@
 // Merge copilot (pure): suggestions for the 25 planted supplier-A conflicts, memory, and text-merge checks.
 import { describe, expect, it } from "vitest";
-import { buildMemory, checkMerged, isFormattingOnly, newSentences, sentenceMerge, suggest, type Memory } from "@/lib/merge/copilot";
+import { buildMemory, checkMerged, isFormattingOnly, newSentences, rebaseFix, sentenceMerge, suggest, type ConflictInput, type Memory } from "@/lib/merge/copilot";
 import { mergeFeed } from "@/lib/merge/threeWay";
 import { productsFromState, provenanceFromState } from "@/lib/channels/state";
 import { computeImpact } from "@/lib/pr/impact";
@@ -91,5 +91,38 @@ describe("memory", () => {
   it("does not trust a field with too few or mixed decisions", () => {
     const memory = buildMemory([{ field: "material", resolution: "take_theirs" }, { field: "material", resolution: "take_theirs" }]);
     for (const { s } of suggestAll("A", memory).filter((o) => o.c.key === "material")) expect(s.source).toBe("analysis");
+  });
+});
+
+describe("no confident nonsense (S4, S8)", () => {
+  const base: ConflictInput = { field: "name@en", attributeType: "text", base: null, theirs: null, ours: null, provenance: "manual", lastChangedBy: "Lena" };
+  const none: Memory = new Map();
+
+  it("a number is never formatting", () => {
+    expect(isFormattingOnly("Pack of 100", "Pack of 10")).toBe(false);
+    expect(isFormattingOnly("Box 400 mm", "Box 40 mm")).toBe(false);
+  });
+
+  it("a supplier sentence that restates ours with other numbers is a contradiction, not an addition", () => {
+    expect(sentenceMerge("Strong box.", "Strong 3-ply cardboard box.", "Strong 5-ply cardboard box. Our tip: stack them.")).toBeNull();
+  });
+
+  it("fix rebase: the team's suffix is re-applied to the supplier's new name, keeping both changes", () => {
+    const s = suggest({ ...base, base: "Kraft box 30 cm", ours: "Kraft box 30 cm – Brand quality", theirs: "Kraft box 30 cm, recycled" }, none);
+    expect(s).toMatchObject({ resolution: "custom", customValue: "Kraft box 30 cm, recycled – Brand quality", confidence: "high" });
+    expect(rebaseFix("a pen", "a pen (Standard)", "a blue pen", [{ type: "append", text: " (Standard)" }])).toMatchObject({ value: "a blue pen (Standard)", learned: true });
+  });
+
+  it("a ×100 jump or a value that fails the catalogue contract is never 'high'", () => {
+    const jump = suggest({ ...base, field: "weight_kg", attributeType: "number", base: 0.25, ours: 0.25, theirs: 25, provenance: "supplier" }, none);
+    expect(jump).toMatchObject({ resolution: "take_theirs", confidence: "low" });
+    const bad = suggest({ ...base, field: "net_price", attributeType: "number", base: 5, ours: 5, theirs: -5, provenance: "supplier", validate: (v) => (Number(v) <= 0 ? "Net price must be more than €0" : null) }, none);
+    expect(bad).toMatchObject({ resolution: "take_ours", confidence: "low" });
+  });
+
+  it("memory of 'keep ours' on manual fixes is not applied to a field the team never fixed", () => {
+    const memory = buildMemory(Array(10).fill({ field: "material", resolution: "take_ours" }));
+    const s = suggest({ ...base, field: "material", attributeType: "enum", base: "paper", ours: "card", theirs: "plastic", provenance: "import" }, memory);
+    expect(s.source).not.toBe("memory");
   });
 });
