@@ -37,7 +37,8 @@ Check the exact APIs and import formats against the client's Intershop version.
    breaks before anything is published.
 4. **Publishing on merge.** A merged PR sends only the changed fields to the Intershop edit system (ImpEx file or
    REST calls). Intershop staging replicates them to live as usual, so this system becomes the review step before
-   staging.
+   staging. **First step built:** a merged PR downloads as an ImpEx catalog file with only its changed fields
+   (*Export for Intershop* on the PR page, `src/lib/export/intershop.ts`).
 5. **Direct edits.** Edits made directly in Intershop Back Office are picked up by a nightly comparison (or a change
    notification, if available) and recorded as "direct change outside review". History, blame and bisect stay
    complete, and you can measure how much changes without review.

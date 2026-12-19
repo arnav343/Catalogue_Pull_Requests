@@ -1,5 +1,7 @@
 # Catalogue Pull Requests
 
+[![CI](https://github.com/arnav343/Catalogue_Pull_Requests/actions/workflows/ci.yml/badge.svg)](https://github.com/arnav343/Catalogue_Pull_Requests/actions/workflows/ci.yml)
+
 **GitHub for product data.** Every catalogue change is a commit, and nothing reaches a sales channel until someone
 reviews and merges it.
 
@@ -14,6 +16,8 @@ reviews and merges it.
 **Stack:** Next.js 16, React 19, Tailwind CSS 4, PostgreSQL 16 with Drizzle ORM, Anthropic SDK (optional), three.js
 for the product tour, Vitest. **Licence:** [MIT](LICENSE).
 
+![A merged pull request: impact per channel, 40 Marketplace listings rejected, revert and Intershop export](docs/images/pr-page.png)
+
 - 5-minute walkthrough: [docs/demo-script.md](docs/demo-script.md)
 - Planted demo incidents and their IDs: [docs/demo-data.md](docs/demo-data.md)
 - Using it with Intershop and other platforms: [docs/using-with-intershop.md](docs/using-with-intershop.md)
@@ -27,7 +31,7 @@ Requirements: Node 20+ (tested on 24) and **Docker Desktop, started before `npm 
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 157 tests: core logic + a database replay test (skipped if Postgres is not running)
+npm test        # 177 tests: core logic + database tests (skipped if Postgres is not running)
 ```
 
 For a demo, use the production build: `npm run build && npm start` (pages load in about 1 s; dev mode takes several
@@ -70,6 +74,7 @@ No `.env` is needed. Optional settings (see `.env.example`):
 | Daily sales data (optional) | Everything that prevents damage works on product data and channel rules alone; daily sales add revenue at risk, release results and bisect (*Add-ons · need daily sales data* in the menu). Send rows with **`POST /api/sales`** (JSON `{"rows":[{date, sku, channel, units, revenue, rank?}]}` or CSV) or upload a CSV; a batch is all-or-nothing, and re-sending a row for the same day, product and channel updates it. `GET /api/sales` returns the status (`sales/ingest.ts`, `sales/service.ts`) | `/sales-data` |
 | Metrics | Errors introduced by releases, manual fixes overwritten, time to find the cause, bad changes caught before publishing | `/metrics` |
 | Channels | Mappings and rules per channel, with current failures on main | `/channels` |
+| Intershop export | A merged PR as an Intershop ImpEx catalog file (`catalog.xsd` 7.1) with only the fields it changed: name and description as localised elements, other fields as typed custom attributes. Check the namespace and attribute names against the client's ICM version (`GET /api/releases/<id>/intershop`) | merged PR → *Export for Intershop* |
 | Search (Ctrl+K) | A command palette on every page: type a SKU, product name, PR number or page and press Enter; also opens the forms for new pull requests. Read only (`GET /api/search`) | any page |
 
 ## How it works

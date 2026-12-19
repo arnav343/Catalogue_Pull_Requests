@@ -10,7 +10,7 @@ import { explainPr } from "@/lib/explain";
 import type { ChannelDef, Issue } from "@/lib/channels/engine";
 import { formatValue, valuesEqual } from "@/lib/values";
 import { Badge, Box, ChannelIcon, CommitLink, Contrast, EmptyState, FieldName, Notice, ProductImage, ValueView, btn, Time } from "@/components/ui";
-import { ArrowUp, Bot, CircleCheck, CircleX, Pause, Pencil, SearchX, Sparkles, TriangleAlert, Undo2, Wand2 } from "lucide-react";
+import { ArrowUp, Bot, CircleCheck, CircleX, Download, Pause, Pencil, SearchX, Sparkles, TriangleAlert, Undo2, Wand2 } from "lucide-react";
 import { fieldName } from "@/lib/values";
 import { KindBadge, StatusBadge } from "../badges";
 import { fixAllSuggestedAction, fixRowAction, mergePr, rejectPr, reviewProductAction, revertPr } from "../actions";
@@ -181,6 +181,8 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, products, u
             </form>
           )}
           <p className="text-xs text-muted">Revert opens a new pull request that restores the values from before this merge, with its own impact preview. Fields changed again since are left alone.</p>
+          <a href={`/api/releases/${prId}/intershop`} download className={`mt-2 ${btn("secondary")}`}><Download size={15} aria-hidden />Export for Intershop</a>
+          <p className="text-xs text-muted">An ImpEx catalog file with only the fields this release changed, for the Intershop edit system. Staging then replicates it to live.</p>
         </div>
       </Box>
     );

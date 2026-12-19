@@ -8,7 +8,7 @@ import type { AttributeDef } from "../seed/catalogue";
 import { feedKey, fieldKey, normalizeValue, valuesEqual, type AuthorType, type Provenance, type Value } from "../values";
 import { computeImpact, type Impact, type Proposal } from "./impact";
 import { parseEditValue } from "./generators";
-import { rowDecision } from "./review";
+import { rowDecision, suggestFixes } from "./review";
 import { revertProposals } from "./revert";
 import { countManualOverwrites, summarizeImpact } from "./summary";
 
@@ -218,6 +218,18 @@ export async function reviewProduct(prId: number, productId: number, decision: "
  * original proposal stays visible). The impact preview re-checks it like any other value. Conflicts are decided on
  * the Conflicts tab instead.
  */
+/** "Apply all suggested fixes": every suggestion of an open PR, each through the same per-field fix as its button. Returns how many were applied. */
+export async function applySuggestedFixes(prId: number): Promise<number> {
+  const [data, preview] = await Promise.all([loadPr(prId), prImpact(prId)]);
+  if (!data || !preview || data.pr.status !== "open") throw new PrError("This pull request is not open.");
+  let applied = 0;
+  for (const [rowId, s] of suggestFixes(preview.channels, preview.impact, data.rows)) {
+    await fixPrRow(prId, rowId, String(s.value));
+    applied++;
+  }
+  return applied;
+}
+
 export async function fixPrRow(prId: number, rowId: number, raw: string): Promise<void> {
   await db.transaction(async (tx) => {
     await lockOpenPr(tx, prId);

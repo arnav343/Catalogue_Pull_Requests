@@ -45,6 +45,17 @@ describe("suggested fixes", () => {
     }
   });
 
+  it("apply all suggested fixes: all 40 products go live with 0 new channel errors", () => {
+    const fixedAll = rows.map((r) => (suggestions.has(r.id) ? { ...r, resolution: "custom", customValue: suggestions.get(r.id)!.value } : r));
+    const after = preview(fixedAll);
+    expect(adsErrors(after)).toBe(0);
+    expect(after.breakingProductIds).toEqual([]);
+    expect(after.affectedProductIds).toHaveLength(proposals.length);
+    expect(reviewCounts(fixedAll)).toMatchObject({ fixedProducts: 18, leftOutProducts: 0 });
+    // nothing left to suggest once every suggestion is applied
+    expect(suggestFixes(CHANNELS, after, fixedAll).size).toBe(0);
+  });
+
   it("fix 8, leave out 10: 30 products go live with 0 new channel errors", () => {
     const breaking = impact.breakingProductIds;
     const reviewed = rows.map((r) => {

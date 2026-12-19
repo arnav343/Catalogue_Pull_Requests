@@ -4,8 +4,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { categoryRemap, csvImport, generateManualEditPr, priceRule, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
-import { createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, loadPr, mergePullRequest, prImpact, PrError, rejectPullRequest, reviewProduct, type NewPrRow } from "@/lib/pr/service";
-import { suggestFixes } from "@/lib/pr/review";
+import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, reviewProduct, type NewPrRow } from "@/lib/pr/service";
 import { USER_COOKIE, userName } from "@/lib/users";
 import { acceptSuggestions, suggestResolutions } from "@/lib/merge/copilotService";
 
@@ -161,12 +160,7 @@ export async function fixAllSuggestedAction(form: FormData) {
   const back = reviewBack(form, id);
   let applied = 0;
   try {
-    const [data, preview] = await Promise.all([loadPr(id), prImpact(id)]);
-    if (!data || !preview || data.pr.status !== "open") throw new PrError("This pull request is not open.");
-    for (const [rowId, s] of suggestFixes(preview.channels, preview.impact, data.rows)) {
-      await fixPrRow(id, rowId, String(s.value));
-      applied++;
-    }
+    applied = await applySuggestedFixes(id);
   } catch (e) {
     if (e instanceof PrError) redirect(withError(back, e.message));
     throw e;
