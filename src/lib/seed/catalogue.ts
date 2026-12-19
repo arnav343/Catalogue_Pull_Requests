@@ -66,6 +66,8 @@ export const ATTRIBUTES: AttributeDef[] = [
   { key: "warranty_years", label: "Warranty", type: "number", unit: "years" },
   { key: "lead_time_days", label: "Lead time", type: "number", unit: "days" },
   { key: "vat_rate", label: "VAT rate", type: "number", unit: "%" },
+  // channel override: when set, the marketplace shows this instead of the name (Fix-it writes here, not to the name)
+  { key: "title_marketplace", label: "Marketplace title", type: "text", translatable: true },
 ];
 
 /** Fields that suppliers deliver in their feeds (everything else is owned by the team, rules or imports). */

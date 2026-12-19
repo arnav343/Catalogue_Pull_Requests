@@ -24,7 +24,7 @@ export const CHANNELS: ChannelDef[] = [
   {
     key: "marketplace", name: "Marketplace",
     mappings: [
-      m("name", "title", "text", { locale: "en" }), m("gtin", "gtin"), m("colour", "colour"),
+      m("name", "title", "text", { locale: "en", override: "title_marketplace" }), m("gtin", "gtin"), m("colour", "colour"),
       m("category_path", "category", "enum_map", { map: MARKETPLACE_TAXONOMY }),
       m("list_price", "price", "number"), m("images_count", "images", "number"), m("brand", "brand"), m("image_url", "image"),
     ],

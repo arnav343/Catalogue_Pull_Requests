@@ -1,6 +1,6 @@
 // Per-product review of a pull request (pure): keep, leave out or fix each breaking product before merging.
 // A "fix" replaces the proposed value of one PR row with a value the reviewer chose; the impact preview then re-checks it.
-import { checkRecord, render, type ChannelDef, type Issue, type ProductState } from "../channels/engine";
+import { checkRecord, effectiveSource, render, type ChannelDef, type Issue, type ProductState } from "../channels/engine";
 import { feedKey, normalizeValue, valuesEqual, type Value } from "../values";
 import type { Impact } from "./impact";
 
@@ -63,10 +63,10 @@ export function newErrors(channels: ChannelDef[], product: ProductState, known: 
 }
 
 /** The PR attribute (and locale) a channel output field is copied from, when the mapping copies it 1:1. */
-function sourceOf(channel: ChannelDef, outputField: string): { attributeKey: string; locale: string } | null {
+function sourceOf(channel: ChannelDef, outputField: string, product: ProductState): { attributeKey: string; locale: string } | null {
   const m = channel.mappings.find((x) => x.outputField === outputField);
   if (!m || (m.transform !== "number" && m.transform !== "text")) return null;
-  return { attributeKey: m.attributeKey, locale: typeof m.params.locale === "string" ? m.params.locale : "" };
+  return effectiveSource(m, product); // the channel override, when the product has one
 }
 
 /** Shortens text to at most `max` characters, at a word boundary when there is one. */
@@ -122,7 +122,7 @@ export function suggestFixes(channels: ChannelDef[], impact: Impact, rows: Revie
     for (const issue of pi.after.filter((i) => i.severity === "error" && isNew(i))) {
       const channel = channels.find((c) => c.key === issue.channel);
       if (!channel) continue;
-      const src = sourceOf(channel, issue.field);
+      const src = sourceOf(channel, issue.field, after);
       if (!src) continue;
       const key = feedKey(src.attributeKey, src.locale);
       const row = byField.get(`${pid}|${key}`);

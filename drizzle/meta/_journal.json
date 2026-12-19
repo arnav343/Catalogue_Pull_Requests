@@ -71,6 +71,13 @@
       "when": 1797676103681,
       "tag": "0009_supplier_shadow",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797676104681,
+      "tag": "0010_marketplace_title",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,8 @@
 // Fix-it agent, pure part: diagnose a failing channel rule, check proposed rewrites, and the offline fallback.
 // The agent may only *propose*: every rewrite must pass these deterministic checks (length, no invented facts,
 // impact preview with zero new errors) before a pull request can be opened, and a person merges it.
-import { checkRecord, render, type ChannelDef, type Issue, type ProductState } from "../channels/engine";
+import { checkClaims, convertedNumbers } from "../claims";
+import { checkRecord, effectiveSource, fixTarget, render, type ChannelDef, type Issue, type ProductState } from "../channels/engine";
 import { computeImpact, type Proposal } from "../pr/impact";
 import { feedKey, fieldKey, type Provenance, type Value } from "../values";
 
@@ -16,7 +17,10 @@ export interface FieldOrigin {
 export interface RewriteTarget {
   productId: number;
   sku: string;
+  /** The text the channel shows now (from the override when set, else the master field). */
   current: string;
+  /** The current value of the field the fix writes (the channel override: null until the first fix). */
+  base?: Value;
   facts: { weightKg: number | null; packQty: number | null };
 }
 
@@ -96,14 +100,18 @@ export function diagnose(input: DiagnoseInput): Diagnosis {
 
   // 2. Text that is too long: the agent can rewrite it (never a manual fix by the team)
   if (rule.ruleType === "max_length" && src.transform === "text") {
-    const key = feedKey(src.attributeKey, src.locale);
+    // with a channel override (e.g. a marketplace title) the fix goes there: the master name stays as it is for every
+    // other channel. Without one, the master field itself is rewritten.
+    const m = channel.mappings.find((x) => x.outputField === rule.field)!;
+    const target = fixTarget(m);
     const targets: RewriteTarget[] = [], skippedManual: string[] = [];
     for (const p of products) {
-      if (provenance.get(fieldKey(p.id, src.attributeKey, src.locale)) === "manual") { skippedManual.push(p.sku); continue; }
+      const shown = effectiveSource(m, p);
+      if (provenance.get(fieldKey(p.id, shown.attributeKey, shown.locale)) === "manual") { skippedManual.push(p.sku); continue; }
       const num = (k: string) => (typeof p.fields[k] === "number" ? (p.fields[k] as number) : null);
-      targets.push({ productId: p.id, sku: p.sku, current: String(p.fields[key] ?? ""), facts: { weightKg: num("weight_kg"), packQty: num("pack_qty") } });
+      targets.push({ productId: p.id, sku: p.sku, current: String(p.fields[feedKey(shown.attributeKey, shown.locale)] ?? ""), base: p.fields[feedKey(target.attributeKey, target.locale)] ?? null, facts: { weightKg: num("weight_kg"), packQty: num("pack_qty") } });
     }
-    return { kind: "rewrite_text", attributeKey: src.attributeKey, locale: src.locale, max: Number(rule.params.max), targets, skippedManual };
+    return { kind: "rewrite_text", attributeKey: target.attributeKey, locale: target.locale, max: Number(rule.params.max), targets, skippedManual };
   }
 
   // 3. A value is missing: only the source can provide it (an agent must not invent a GTIN)
@@ -132,8 +140,10 @@ export function checkRewrite(target: RewriteTarget, rewritten: string, max: numb
   const minLen = Math.floor(Math.min(target.current.length, max) * 0.5);
   if (text.length < minLen) problems.push(`Too short (${text.length} characters): keep at least ${minLen} so the description stays useful.`);
   const orig = new Set(numbersIn(target.current));
-  const invented = [...new Set(numbersIn(text))].filter((n) => !orig.has(n));
+  const converted = convertedNumbers(text, [target.current]); // "0.5 kg" for "500 g" is not invented
+  const invented = [...new Set(numbersIn(text))].filter((n) => !orig.has(n) && !converted.has(n));
   if (invented.length) problems.push(`Adds numbers that are not in the original: ${invented.join(", ")}.`);
+  problems.push(...checkClaims(text, [target.current]));
   const has = new Set(numbersIn(text));
   if (target.facts.weightKg !== null && orig.has(String(target.facts.weightKg)) && !has.has(String(target.facts.weightKg))) problems.push(`Drops the weight (${target.facts.weightKg} kg).`);
   if (target.facts.packQty !== null && orig.has(String(target.facts.packQty)) && !has.has(String(target.facts.packQty))) problems.push(`Drops the pack quantity (${target.facts.packQty}).`);
@@ -179,7 +189,7 @@ export function checkRewrites(input: {
     seen.add(r.sku);
     const text = r.text.trim();
     perProduct.push({ sku: r.sku, length: text.length, problems: checkRewrite(t, text, d.max) });
-    proposals.push({ productId: t.productId, attributeKey: d.attributeKey, locale: d.locale, baseValue: t.current, proposedValue: text });
+    proposals.push({ productId: t.productId, attributeKey: d.attributeKey, locale: d.locale, baseValue: t.base !== undefined ? t.base : t.current, proposedValue: text });
   }
   const missing = input.requireAll === false ? [] : d.targets.filter((t) => !seen.has(t.sku)).map((t) => t.sku);
   const im = computeImpact(input.channels, input.catalogue, proposals);

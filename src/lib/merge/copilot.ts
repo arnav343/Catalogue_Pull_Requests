@@ -3,6 +3,7 @@
 // formatting, and merges free text so the team's wording stays and the supplier's new facts are added.
 // Every suggestion is checked (no invented numbers, the team's facts kept) and a person still accepts it.
 import { numbersIn, splitSentences } from "../agents/fixit";
+import { checkClaims, convertedNumbers } from "../claims";
 import { applyTransform, describeTransform, inferTextTransform, type Transform } from "../learn/fixMiner";
 import { valuesEqual, type Provenance, type Value } from "../values";
 
@@ -102,13 +103,14 @@ export function checkMerged(merged: string, ours: string, theirs: string, maxLen
   const problems: string[] = [];
   const text = merged.trim();
   if (!text) return ["The merged text is empty."];
-  const allowed = new Set([...numbersIn(ours), ...numbersIn(theirs)]);
+  const allowed = new Set([...numbersIn(ours), ...numbersIn(theirs), ...convertedNumbers(text, [ours, theirs])]);
   const invented = [...new Set(numbersIn(text))].filter((n) => !allowed.has(n));
   if (invented.length) problems.push(`Adds numbers that neither side has: ${invented.join(", ")}.`);
   const has = new Set(numbersIn(text));
   const lost = [...new Set(numbersIn(ours))].filter((n) => !has.has(n));
   if (lost.length) problems.push(`Drops numbers from the team's text: ${lost.join(", ")}.`);
   if (maxLength !== undefined && text.length > maxLength) problems.push(`${text.length} characters; a channel allows ${maxLength}.`);
+  problems.push(...checkClaims(text, [ours, theirs]));
   return problems;
 }
 

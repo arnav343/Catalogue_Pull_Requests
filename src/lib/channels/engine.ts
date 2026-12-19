@@ -36,7 +36,29 @@ const isEmpty = (v: Value) => v === null || v === "" || (Array.isArray(v) && v.l
 
 function source(p: ProductState, m: MappingDef, attributeKey = m.attributeKey): Value {
   const locale = typeof m.params.locale === "string" ? m.params.locale : "";
+  if (attributeKey === m.attributeKey) {
+    const o = effectiveSource(m, p);
+    return normalizeValue(p.fields[feedKey(o.attributeKey, o.locale)]);
+  }
   return normalizeValue(p.fields[feedKey(attributeKey, locale)]);
+}
+
+/**
+ * Where a channel field comes from for a product. A mapping can name a channel-specific override attribute
+ * (`params.override`, e.g. a marketplace title): when the product has a value there, it wins over the master field,
+ * so a fix for one channel's rules leaves the master value (and every other channel) alone.
+ */
+export function effectiveSource(m: MappingDef, p?: ProductState): { attributeKey: string; locale: string } {
+  const locale = typeof m.params.locale === "string" ? m.params.locale : "";
+  const override = typeof m.params.override === "string" ? m.params.override : null;
+  if (override && p && !isEmpty(normalizeValue(p.fields[feedKey(override, locale)]))) return { attributeKey: override, locale };
+  return { attributeKey: m.attributeKey, locale };
+}
+
+/** The attribute a channel-specific fix should write: the mapping's override when it has one, else the master field. */
+export function fixTarget(m: MappingDef): { attributeKey: string; locale: string } {
+  const locale = typeof m.params.locale === "string" ? m.params.locale : "";
+  return { attributeKey: typeof m.params.override === "string" ? m.params.override : m.attributeKey, locale };
 }
 
 function applyMapping(p: ProductState, m: MappingDef): Value {

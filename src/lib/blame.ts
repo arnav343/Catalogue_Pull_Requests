@@ -1,6 +1,6 @@
 // Blame (pure): trace a value on a channel output back to the commit that introduced it, and find where it was copied.
 import type { ChannelDef, ProductState } from "./channels/engine";
-import { render } from "./channels/engine";
+import { effectiveSource, render } from "./channels/engine";
 import { feedKey, normalizeValue, valuesEqual, type AuthorType, type Value } from "./values";
 
 export interface FieldChange {
@@ -16,11 +16,11 @@ export interface FieldChange {
 }
 
 /** The source attribute (with locale) behind a channel output field. */
-export function sourceOf(channel: ChannelDef, outputField: string): { attributeKey: string; locale: string; key: string; transform: string } | null {
+export function sourceOf(channel: ChannelDef, outputField: string, product?: ProductState): { attributeKey: string; locale: string; key: string; transform: string } | null {
   const m = channel.mappings.find((x) => x.outputField === outputField);
   if (!m) return null;
-  const locale = typeof m.params.locale === "string" ? m.params.locale : "";
-  return { attributeKey: m.attributeKey, locale, key: feedKey(m.attributeKey, locale), transform: m.transform };
+  const { attributeKey, locale } = effectiveSource(m, product); // a channel override, when the product has one
+  return { attributeKey, locale, key: feedKey(attributeKey, locale), transform: m.transform };
 }
 
 /** The most recent change that set the field to its current value: where the current value came from. */
@@ -65,7 +65,7 @@ export function blame(input: {
 }): BlameResult | null {
   const ch = input.channels.find((c) => c.key === input.channelKey);
   if (!ch) return null;
-  const src = sourceOf(ch, input.outputField);
+  const src = sourceOf(ch, input.outputField, input.product);
   if (!src) return null;
   const value = input.product.fields[src.key] ?? null;
   const fieldHistory = input.history.filter((h) => h.key === src.key).sort((a, b) => b.commitId - a.commitId);

@@ -1,7 +1,7 @@
 // Fix-it agent (pure part): diagnosis of failing channel rules, rewrite checks and the offline fallback, on seed data.
 import { describe, expect, it } from "vitest";
 import { checkRewrite, checkRewrites, diagnose, splitPassing, numbersIn, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin } from "@/lib/agents/fixit";
-import { evaluate } from "@/lib/channels/engine";
+import { evaluate, render } from "@/lib/channels/engine";
 import { productsFromState, provenanceFromState } from "@/lib/channels/state";
 import { buildDataset } from "@/lib/seed/dataset";
 import { fieldKey, type Provenance } from "@/lib/values";
@@ -133,6 +133,21 @@ describe("offline fallback on the marketplace's new 60-character title limit (in
     const partial = checkRewrites({ channels: ds.channels, catalogue, diagnosis: d, rewrites: passing, requireAll: false });
     expect(partial.ok).toBe(true);
     expect(partial.impact.newErrors).toBe(0);
+  });
+
+  it("writes the marketplace title override, never the master name: other channels keep the full name", () => {
+    if (d.kind !== "rewrite_text") return;
+    expect(d.attributeKey).toBe("title_marketplace");
+    const rewrites = d.targets.map((x) => ({ sku: x.sku, text: shortenToFit(x, d.max)! }));
+    const c = checkRewrites({ channels: ds.channels, catalogue, diagnosis: d, rewrites });
+    expect(c.proposals.every((p) => p.attributeKey === "title_marketplace" && p.baseValue === null)).toBe(true);
+    // with the override applied, the marketplace shows the short title and the B2B shop still shows the full name
+    const t = d.targets[0];
+    const product = catalogue.get(t.productId)!;
+    const after = { ...product, fields: { ...product.fields, "title_marketplace@en": rewrites[0].text } };
+    const ch = (k: string) => ds.channels.find((x) => x.key === k)!;
+    expect(render(ch("marketplace"), after).fields.title).toBe(rewrites[0].text);
+    expect(render(ch("b2b_shop"), after).fields.name).toBe(product.fields["name@en"]);
   });
 
   it("keeps the first clause and returns null when nothing can be dropped", () => {
