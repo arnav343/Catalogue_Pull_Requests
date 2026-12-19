@@ -31,7 +31,7 @@ Requirements: Node 20+ (tested on 24) and **Docker Desktop, started before `npm 
 npm install
 npm run setup   # Postgres in Docker (port 5433) + migrations + deterministic seed (~1 min)
 npm run dev     # http://localhost:3000 (product tour; the app starts at /pull-requests)
-npm test        # 265 tests: core logic + database tests (skipped if Postgres is not running)
+npm test        # 272 tests: core logic + database tests (skipped if Postgres is not running)
 ```
 
 Already set up before? After pulling, run `npm run db:migrate` (new migrations are additive).
@@ -97,6 +97,13 @@ No `.env` is needed. Optional settings (see `.env.example`):
 - **LLM** (`src/lib/llm.ts`, `src/lib/explain.ts`) explains: PR summaries, conflicts and bisect results. It gets
   compact structured facts (never the catalogue), returns schema-validated JSON, and falls back to template text on
   any error, refusal or invalid output. It never decides a merge or changes data.
+- **Consistent AI wording**: the AI chooses, the app writes. PR and bisect summaries are standard template text; the
+  model only picks a recommendation from a fixed list (the facts decide which choices are allowed) plus an optional
+  one-sentence note whose numbers must come from the facts. Fix-it may only remove words (standard German
+  abbreviations allowed), and its "what changed" lines and PR title are written by the app. The merge copilot's model
+  only picks which of the supplier's new sentences to add; the merged text and the reason are built from fixed phrases.
+  Every model answer is saved in `llm_outputs` under a hash of prompt version, model and facts, so the same question
+  gives exactly the same text across runs, restarts and reseeds.
 - **Seed** (`scripts/seed.ts`, generators in `src/lib/seed/`) is deterministic: 500 products, 41 historical commits
   over 90 days, 3 suppliers × 2 feed versions, 135k daily sales rows, five planted incidents.
 

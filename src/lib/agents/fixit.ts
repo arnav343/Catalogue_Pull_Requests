@@ -131,11 +131,63 @@ export function numbersIn(text: string): string[] {
   return [...text.matchAll(/\d+(?:[.,]\d+)?/g)].map((m) => String(Number(m[0].replace(",", "."))));
 }
 
+// ---------- Deletion only: a rewrite may only remove words from the original ----------
+// So every rewrite reads like the original minus some parts: no new wording that changes from run to run. Standard
+// German abbreviations (z. B., inkl., St., ...) count as the words they stand for. Punctuation may change.
+
+const wordsOf = (text: string) => [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((m) => ({ w: m[0].toLowerCase(), start: m.index!, end: m.index! + m[0].length }));
+
+/** Matches the rewrite's words, in order, against the original's; null when a word is not there (in that order). */
+function alignWords(original: string, rewritten: string): { kept: boolean[]; source: string } | null {
+  const source = abbreviateGerman(original);
+  const orig = wordsOf(source), rw = wordsOf(abbreviateGerman(rewritten));
+  const kept = orig.map(() => false);
+  let j = 0;
+  for (let i = 0; i < orig.length && j < rw.length; i++) if (orig[i].w === rw[j].w) { kept[i] = true; j++; }
+  return j === rw.length ? { kept, source } : null;
+}
+
+/** The first word of the rewrite that is not in the original (in order), or null when it only removes words. */
+export function rewordedWord(original: string, rewritten: string): string | null {
+  if (alignWords(original, rewritten)) return null;
+  const orig = wordsOf(abbreviateGerman(original)).map((x) => x.w);
+  let i = 0;
+  for (const { w } of wordsOf(abbreviateGerman(rewritten))) {
+    const at = orig.indexOf(w, i);
+    if (at < 0) return w;
+    i = at + 1;
+  }
+  return null;
+}
+
+/** The standard "what changed" line of a Fix-it rewrite, written by the app (not the AI) from the two texts. */
+export function describeRemoval(original: string, rewritten: string): string {
+  const a = alignWords(original, rewritten);
+  const chars = original.trim().length - rewritten.trim().length;
+  if (!a) return `Shortened by ${chars} characters.`;
+  const words = wordsOf(a.source);
+  const spans: string[] = [];
+  for (let i = 0; i < words.length; i++) {
+    if (a.kept[i]) continue;
+    let k = i;
+    while (k + 1 < words.length && !a.kept[k + 1]) k++;
+    spans.push(a.source.slice(words[i].start, words[k].end));
+    i = k;
+  }
+  const shown = spans.slice(0, 3).map((x) => `“${x.length > 60 ? `${x.slice(0, 57)}…` : x}”`).join(", ") + (spans.length > 3 ? ` and ${spans.length - 3} more` : "");
+  const abbreviated = wordsOf(rewritten).some((x) => !wordsOf(original).some((o) => o.w === x.w));
+  const allNumbers = numbersIn(original).every((n) => numbersIn(rewritten).includes(n));
+  return [`Removed ${spans.length ? shown : "nothing"} (${chars} characters)`, abbreviated ? "standard abbreviations" : "", allNumbers ? "every number kept" : "weight and pack quantity kept"]
+    .filter(Boolean).join("; ") + ".";
+}
+
 /** Problems with one rewrite; empty when it is acceptable. */
 export function checkRewrite(target: RewriteTarget, rewritten: string, max: number): string[] {
   const problems: string[] = [];
   const text = rewritten.trim();
   if (!text) return ["The rewrite is empty."];
+  const reworded = rewordedWord(target.current, text);
+  if (reworded) problems.push(`Rewords the original: “${reworded}” is not in the original text (in this order). Only remove words, clauses or sentences; standard abbreviations are allowed.`);
   if (text.length > max) problems.push(`${text.length} characters, the channel allows ${max}.`);
   const minLen = Math.floor(Math.min(target.current.length, max) * 0.5);
   if (text.length < minLen) problems.push(`Too short (${text.length} characters): keep at least ${minLen} so the description stays useful.`);

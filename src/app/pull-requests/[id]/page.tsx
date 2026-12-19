@@ -124,6 +124,7 @@ export default async function PrPage({ params, searchParams }: { params: Promise
           <Box title={<span className="flex items-center gap-1.5"><Bot size={15} className="text-muted" aria-hidden />Summary <span className="text-xs font-normal text-muted">{explanation.source === "llm" ? `written by ${explanation.model}` : "generated from the impact preview"}</span></span>}>
             <div className="space-y-2 p-4">
               <p>{explanation.summary}</p>
+              {explanation.note && <p className="text-muted">Note: {explanation.note}</p>}
               {explanation.risks.length > 0 && <ul className="list-disc pl-5 text-danger">{explanation.risks.map((r) => <li key={r}>{r}</li>)}</ul>}
             </div>
           </Box>

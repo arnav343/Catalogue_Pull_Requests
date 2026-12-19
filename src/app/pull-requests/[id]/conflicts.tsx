@@ -109,6 +109,7 @@ export async function ConflictsTab({ pr, rows, page = 1 }: { pr: typeof pullRequ
             </div>
             <div className="border-t border-border px-3 py-2 text-[13px]">
               <span className="text-xs text-muted"><Bot size={12} className="mr-0.5 inline align-[-1px]" aria-hidden />{e.source === "llm" ? e.model : "template"}:</span> {e.summary}
+              {e.note && <div className="text-muted">Note: {e.note}</div>}
               {e.risks.map((x) => <div key={x} className="text-attention"><TriangleAlert size={13} className="mr-1 inline align-[-2px]" aria-hidden />{x}</div>)}
             </div>
             {r.suggestion && <SuggestionRow s={r.suggestion as Suggestion} resolved={!!r.resolution} open={open} rowId={r.id} prId={pr.id} page={page} />}

@@ -277,3 +277,14 @@ export const releases = pgTable("releases", {
   prId: integer("pr_id").notNull().references(() => pullRequests.id),
   publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
 }, (t) => [index("releases_published_idx").on(t.publishedAt)]);
+
+// Saved AI outputs: the same facts, prompt version and model give back exactly the same answer, across restarts and
+// reseeds (not truncated by the seed), so a rehearsal shows what the live demo will show.
+export const llmOutputs = pgTable("llm_outputs", {
+  key: text("key").primaryKey(),                           // sha256 of kind, prompt version, model, prompt and input
+  kind: text("kind").notNull(),                            // "pr" | "conflict" | "bisect" | "merge"
+  promptVersion: integer("prompt_version").notNull(),
+  model: text("model").notNull(),
+  output: jsonb("output").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});

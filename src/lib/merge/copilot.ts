@@ -183,3 +183,17 @@ function rawSuggest(c: ConflictInput, memory: Memory, maxLength?: number): Sugge
   return { resolution: "take_theirs", confidence: "medium", source: "analysis",
     reason: "Our value was not a manual fix, so the supplier's new value is the better source." };
 }
+
+/** Standard phrases for supplier sentences the merge leaves out (the AI picks the code). */
+export const LEFT_OUT = { marketing_filler: "as marketing filler", repeats_ours: "as repeating the team's text", contradicts_ours: "as contradicting the team's text (check by hand)" } as const;
+export type LeftOutWhy = keyof typeof LEFT_OUT;
+
+/** The standard reason of an AI-chosen merge. */
+export function mergeReason(who: string, added: string[], leftOut: Array<{ sentence: string; why: LeftOutWhy }>): string {
+  const quote = (xs: string[]) => `“${xs.join("” “")}”`;
+  const groups = (Object.keys(LEFT_OUT) as LeftOutWhy[]).map((w) => [w, leftOut.filter((l) => l.why === w).map((l) => l.sentence)] as const).filter(([, xs]) => xs.length);
+  const rest = groups.map(([w, xs]) => ` Left out ${LEFT_OUT[w]}: ${quote(xs)}.`).join("");
+  return added.length
+    ? `Keeps ${who}'s text and adds the supplier's new information: ${quote(added)}.${rest}`
+    : `Keeps ${who}'s text: the supplier's new sentences add no information.${rest}`;
+}

@@ -126,3 +126,13 @@ describe("no confident nonsense (S4, S8)", () => {
     expect(s.source).not.toBe("memory");
   });
 });
+
+describe("standard merge reasons", () => {
+  it("always the same sentence shapes; only the names and sentences change", async () => {
+    const { mergeReason } = await import("@/lib/merge/copilot");
+    expect(mergeReason("Tom", ["Now with a reinforced base."], [{ sentence: "The best box ever!", why: "marketing_filler" }]))
+      .toBe("Keeps Tom's text and adds the supplier's new information: “Now with a reinforced base.”. Left out as marketing filler: “The best box ever!”.");
+    expect(mergeReason("Anna", [], [{ sentence: "Now 3-ply.", why: "contradicts_ours" }]))
+      .toBe("Keeps Anna's text: the supplier's new sentences add no information. Left out as contradicting the team's text (check by hand): “Now 3-ply.”.");
+  });
+});

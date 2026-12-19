@@ -192,6 +192,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
             <div className="text-base font-semibold">{top.release.title}</div>
             <div className="text-muted">{top.release.author} · published {top.release.publishedOn} · touched {top.touched} products in this selection · explains {Math.round(top.explainedShare * 100)}% of the drop · fields: {top.release.fields.join(", ")}</div>
             {explanation && <p><span className="text-xs text-muted"><Bot size={12} className="mr-0.5 inline align-[-1px]" aria-hidden />{explanation.source === "llm" ? explanation.model : "template"}:</span> {explanation.summary}</p>}
+            {explanation?.note && <p className="text-muted">Note: {explanation.note}</p>}
             {explanation?.risks.map((r) => <p key={r} className="text-attention"><TriangleAlert size={13} className="mr-1 inline align-[-2px]" aria-hidden />{r}</p>)}
             <table className="w-full font-mono text-[13px]"><tbody>
               {sample.map((s, i) => (

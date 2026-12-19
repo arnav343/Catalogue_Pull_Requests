@@ -1,48 +1,91 @@
-// Plain-language explanations. Each one: compact facts in, validated structured output back,
-// template text when there is no LLM key (mock) or when the LLM fails, refuses or returns invalid output.
+// Plain-language explanations with a fixed structure, so the wording stays the same from run to run:
+// - the facts (what changes, what breaks) are always written by the templates below, with numbers from the data;
+// - the AI only *chooses*: one recommendation from a fixed list (allowed choices depend on the facts), plus an
+//   optional one-sentence note for context the standard text lacks. The app turns the choice into a standard sentence.
+// Without an LLM key, or when the LLM fails, the default recommendation is used: same layout, same phrasing.
+// AI answers are saved (generateSaved), so the same facts give exactly the same text across runs.
 import { z } from "zod";
-import { getLlm } from "./llm";
+import { generateSaved, getLlm } from "./llm";
 import { templateSummary, type PrFacts } from "./pr/summary";
+import { numbersIn } from "./agents/fixit";
 
 export interface Explanation {
+  /** The standard paragraph: facts, then the recommendation sentence. */
   summary: string;
+  recommendation: string;
+  /** The AI's optional context sentence (checked: only numbers from the facts); never in template mode. */
+  note?: string;
   risks: string[];
   source: "llm" | "template";
   model?: string;
   error?: string;
 }
 
-const ExplanationSchema = z.object({
-  summary: z.string().describe("2-3 plain sentences for a PIM manager: what the change does and whether it is safe"),
-  risks: z.array(z.string()).describe("one short sentence per concrete risk; empty if none"),
-});
+/** Bump when a prompt or a phrasebook changes, so saved answers from the old version are not reused. */
+export const EXPLAIN_PROMPT_VERSION = 2;
 
-// small in-memory cache: the same facts give the same explanation, so pages do not re-ask the LLM on every load
-const memo = new Map<string, Explanation>();
+type Phrasebook = Record<string, string>;
 
-async function explain(kind: string, system: string, facts: unknown, fallback: () => { summary: string; risks: string[] }): Promise<Explanation> {
+const NOTE = "note: at most one short sentence with context the standard text does not already give (for example the likely mechanism, or what to check). Empty string when there is nothing to add. Use only numbers that appear in the facts. Do not repeat the facts.";
+const RULES = "Use only the facts given. Do not invent numbers, products or channels. Do not decide anything: the person reviewing decides; you only recommend.";
+
+/** A note is kept only if it is one plain sentence whose numbers all come from the facts. */
+export function checkNote(note: string, facts: unknown): string | undefined {
+  const text = note.replace(/\s+/g, " ").trim();
+  if (!text || text.length > 220) return undefined;
+  if ((text.match(/[.!?](\s|$)/g) ?? []).length > 1) return undefined;
+  const known = new Set(numbersIn(JSON.stringify(facts)));
+  if (numbersIn(text).some((n) => !known.has(n))) return undefined;
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+async function explain<C extends string>(kind: string, input: {
+  system: string; facts: unknown; allowed: readonly C[]; fallback: C; phrases: Record<C, string>;
+  base: () => { summary: string; risks: string[] };
+}): Promise<Explanation> {
+  const { summary, risks } = input.base();
+  const compose = (code: C) => `${summary} ${input.phrases[code]}`.trim();
+  const template = (error?: string): Explanation => ({ summary: compose(input.fallback), recommendation: input.phrases[input.fallback], risks, source: "template", ...(error ? { error } : {}) });
   const llm = getLlm();
-  if (!llm) return { ...fallback(), source: "template" };
-  const key = `${kind}|${llm.model}|${JSON.stringify(facts)}`;
-  const hit = memo.get(key);
-  if (hit) return hit;
+  if (!llm) return template();
+  const schema = z.object({
+    recommendation: z.enum(input.allowed as unknown as [C, ...C[]]).describe(`One of: ${input.allowed.map((c) => `${c} = "${input.phrases[c]}"`).join("; ")}`),
+    note: z.string().describe(NOTE),
+  });
   try {
-    const out = await llm.generate({ system, input: facts, schema: ExplanationSchema });
-    const result: Explanation = { summary: out.summary.trim(), risks: out.risks.map((r) => r.trim()).filter(Boolean).slice(0, 6), source: "llm", model: llm.model };
-    if (!result.summary) throw new Error("empty summary");
-    memo.set(key, result);
-    return result;
+    const { value } = await generateSaved(llm, kind, EXPLAIN_PROMPT_VERSION, {
+      system: `${input.system} ${RULES} The app already shows this standard text: "${summary}". Choose the recommendation; add a note only if it helps.`,
+      input: input.facts, schema, maxTokens: 1000,
+    });
+    const code = input.allowed.includes(value.recommendation) ? value.recommendation : input.fallback;
+    const note = checkNote(value.note, input.facts);
+    return { summary: compose(code), recommendation: input.phrases[code], ...(note ? { note } : {}), risks, source: "llm", model: llm.model };
   } catch (e) {
-    return { ...fallback(), source: "template", error: e instanceof Error ? e.message : String(e) };
+    return template(e instanceof Error ? e.message : String(e));
   }
 }
 
-const RULES = "Use only the facts given. Do not invent numbers, products or channels. Be concise and concrete. Do not decide anything: the person reviewing decides.";
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+export function prPhrases(f: PrFacts): Phrasebook {
+  return {
+    merge: "Recommended: merge.",
+    check_values: "Recommended: check the sample values, then merge.",
+    merge_non_breaking: `Recommended: merge without the ${plural(f.breakingProducts, "breaking product")}.`,
+    fix_first: "Recommended: fix the breaking products first, then merge.",
+    reject: "Recommended: reject this change.",
+  };
+}
 
 export function explainPr(facts: PrFacts): Promise<Explanation> {
-  return explain("pr",
-    `You explain a pull request against an e-commerce product catalogue to the PIM manager who must review it. ${RULES} Mention which channels break and why, in plain words.`,
-    facts, () => templateSummary(facts));
+  const breaking = facts.breakingProducts;
+  const allowed = breaking === 0 ? (["merge", "check_values"] as const)
+    : breaking < facts.products ? (["merge_non_breaking", "fix_first", "reject"] as const) : (["fix_first", "reject"] as const);
+  return explain("pr", {
+    system: "You review a pull request against an e-commerce product catalogue for the PIM manager who must decide on it.",
+    facts, allowed: [...allowed], fallback: allowed[0], phrases: prPhrases(facts) as Record<(typeof allowed)[number], string>,
+    base: () => templateSummary(facts),
+  });
 }
 
 export interface ConflictFacts {
@@ -57,10 +100,13 @@ export function conflictTemplate(f: ConflictFacts): { summary: string; risks: st
   };
 }
 
+/** Conflicts get no recommendation here: the merge copilot's suggestion is the one recommendation on the page. */
 export function explainConflict(f: ConflictFacts): Promise<Explanation> {
-  return explain("conflict",
-    `You explain one three-way merge conflict in a supplier product feed: the previous feed value, the new feed value, and the team's current value differ. ${RULES} Say what each side changed and what would be lost by each choice.`,
-    f, () => conflictTemplate(f));
+  return explain("conflict", {
+    system: "You review one three-way merge conflict in a supplier product feed: the previous feed value, the new feed value, and the team's current value differ. Recommendation is always \"none\" (the merge copilot recommends); the note may say what each choice would lose.",
+    facts: f, allowed: ["none"], fallback: "none", phrases: { none: "" },
+    base: () => conflictTemplate(f),
+  });
 }
 
 export interface BisectFacts {
@@ -79,8 +125,19 @@ export function bisectTemplate(f: BisectFacts): { summary: string; risks: string
   };
 }
 
+export function bisectPhrases(f: BisectFacts): Phrasebook {
+  return {
+    revert: f.culprit ? `Recommended: revert PR #${f.culprit.pr}, then watch ${f.metric.toLowerCase()} for a week.` : "",
+    fix_forward: f.culprit ? `Recommended: fix the ${plural(f.culprit.products, "affected product")} in a new pull request instead of reverting.` : "",
+    investigate: "Recommended: check causes outside the catalogue (stock, prices, season) before changing anything.",
+  };
+}
+
 export function explainBisect(f: BisectFacts): Promise<Explanation> {
-  return explain("bisect",
-    `You explain the result of a "git bisect" over catalogue releases to a PIM manager: which published change most likely caused a sales or ranking drop, and the likely mechanism (e.g. a channel rule the change broke). ${RULES} Call it the likely cause, not proof.`,
-    f, () => bisectTemplate(f));
+  const allowed = f.culprit ? (["revert", "fix_forward", "investigate"] as const) : (["investigate"] as const);
+  return explain("bisect", {
+    system: `You review the result of a "git bisect" over catalogue releases for a PIM manager: which published change most likely caused a sales or ranking drop. The note may name the likely mechanism (e.g. a channel rule the change broke); call it the likely cause, not proof.`,
+    facts: f, allowed: [...allowed], fallback: allowed[0], phrases: bisectPhrases(f) as Record<(typeof allowed)[number], string>,
+    base: () => bisectTemplate(f),
+  });
 }

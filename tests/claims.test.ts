@@ -17,9 +17,12 @@ describe("claims", () => {
     expect(language(src)).toBe("en");
     expect(checkClaims("Der Karton ist stabil und für das Lager mit der FSC Pappe.", [src])).toContain("Changes the language from en to de.");
   });
-  it("Fix-it refuses a shortened title that adds a claim, and accepts a converted unit", () => {
+  it("Fix-it only removes words: refuses a claim, and a converted unit counts as rewording", () => {
     const t = { productId: 1, sku: "X", current: "Workline gloves size 9, 12 pairs, nitrile coated, 250 g total – the comfortable choice for every shift", facts: { weightKg: null, packQty: null } };
-    expect(checkRewrite(t, "Workline gloves size 9, 12 pairs, nitrile coated, 0.25 kg", 80)).toEqual([]);
-    expect(checkRewrite(t, "Workline gloves size 9, 12 pairs, nitrile coated, EN 388", 80)).toEqual(["Adds numbers that are not in the original: 388.", "Adds claims the original doesn't make: EN 388."]);
+    expect(checkRewrite(t, "Workline gloves size 9, 12 pairs, nitrile coated, 250 g total", 80)).toEqual([]);
+    expect(checkRewrite(t, "Workline gloves size 9, 12 pairs, nitrile coated, 0.25 kg", 80)).toEqual([expect.stringMatching(/^Rewords the original: “0”/)]);
+    const claim = checkRewrite(t, "Workline gloves size 9, 12 pairs, nitrile coated, EN 388", 80);
+    expect(claim).toContain("Adds numbers that are not in the original: 388.");
+    expect(claim).toContain("Adds claims the original doesn't make: EN 388.");
   });
 });

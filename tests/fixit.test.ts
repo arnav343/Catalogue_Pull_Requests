@@ -1,6 +1,6 @@
 // Fix-it agent (pure part): diagnosis of failing channel rules, rewrite checks and the offline fallback, on seed data.
 import { describe, expect, it } from "vitest";
-import { checkRewrite, checkRewrites, diagnose, splitPassing, numbersIn, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin } from "@/lib/agents/fixit";
+import { checkRewrite, checkRewrites, describeRemoval, diagnose, rewordedWord, splitPassing, numbersIn, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin } from "@/lib/agents/fixit";
 import { evaluate, render } from "@/lib/channels/engine";
 import { productsFromState, provenanceFromState } from "@/lib/channels/state";
 import { buildDataset } from "@/lib/seed/dataset";
@@ -162,5 +162,24 @@ describe("offline fallback on the marketplace's new 60-character title limit (in
     expect(shortenToFit(de, 45, "de")).toBe("Versandkarton 300 x 200 mm, Pckg. mit 25 St.");
     expect(shortenToFit(de, 70, "en")).toBe("Versandkarton 300 x 200 mm, Packung mit 25 Stück");
     expect(checkRewrite(de, shortenToFit(de, 70, "de")!, 70)).toEqual([]);
+  });
+});
+
+describe("deletion-only rewrites and the standard \"what changed\" line", () => {
+  const original = "Versandkarton 300 x 200 mm, Packung mit 25 Stück, inklusive Klebestreifen";
+  it("accepts removed words and standard abbreviations, refuses new or reordered words", () => {
+    expect(rewordedWord(original, "Versandkarton 300 x 200 mm, Pckg. mit 25 St.")).toBeNull();
+    expect(rewordedWord(original, "Versandkarton, 300 x 200 mm")).toBeNull();
+    expect(rewordedWord(original, "Shipping box 300 x 200 mm, 25 Stück")).toBe("shipping");
+    expect(rewordedWord(original, "Packung mit 25 Stück, Versandkarton 300 x 200 mm")).toBe("versandkarton");
+  });
+
+  it("describes every removal in one fixed format, whoever wrote the rewrite", () => {
+    const short = "Versandkarton 300 x 200 mm, Pckg. mit 25 St.";
+    expect(describeRemoval(original, short)).toBe(`Removed “inkl. Klebestreifen” (${original.length - short.length} characters); standard abbreviations; every number kept.`);
+    const d = run("pdf_catalogue", /at most 400/) as Extract<Diagnosis, { kind: "rewrite_text" }>;
+    const t = d.targets[0];
+    const offline = shortenToFit(t, d.max)!;
+    expect(describeRemoval(t.current, offline)).toMatch(/^Removed “.+” \(\d+ characters\); (every number|weight and pack quantity) kept\.$/);
   });
 });

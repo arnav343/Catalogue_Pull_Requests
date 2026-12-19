@@ -60,7 +60,7 @@ export function prFacts(input: { title: string; kind: string; rows: Array<Propos
   };
 }
 
-/** Plain-language summary built without an LLM (also the fallback when the LLM fails). */
+/** The standard facts paragraph of a PR summary (the recommendation sentence is added by explainPr). */
 export function templateSummary(f: PrFacts): { summary: string; risks: string[] } {
   const what = `This ${f.kind.replace("_", " ")} changes ${f.fields} field${f.fields === 1 ? "" : "s"} on ${f.products} product${f.products === 1 ? "" : "s"}`
     + (f.attributes.length ? ` (mostly ${f.attributes.slice(0, 3).map((a) => lowerFirst(fieldName(a.field))).join(", ")}).` : ".");
@@ -72,7 +72,7 @@ export function templateSummary(f: PrFacts): { summary: string; risks: string[] 
   }
   const fixed = f.channels.reduce((s, c) => s + c.fixedErrors, 0);
   const verdict = risks.length
-    ? `It breaks ${f.breakingProducts} product${f.breakingProducts === 1 ? "" : "s"} in at least one channel. Review before merging, or merge only the non-breaking products.`
-    : `No channel gets new errors${fixed ? `, and ${fixed} existing error${fixed === 1 ? " is" : "s are"} fixed` : ""}. It looks safe to merge.`;
+    ? `It breaks ${f.breakingProducts} product${f.breakingProducts === 1 ? "" : "s"} in at least one channel.`
+    : `No channel gets new errors${fixed ? `, and ${fixed} existing error${fixed === 1 ? " is" : "s are"} fixed` : ""}.`;
   return { summary: `${what} ${verdict}`, risks };
 }
