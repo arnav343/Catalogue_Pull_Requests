@@ -155,4 +155,12 @@ describe("offline fallback on the marketplace's new 60-character title limit (in
     expect(shortenToFit(t, 60)).toBe("Workline thermal transfer ribbon 110 mm x 300 m, 10 rolls");
     expect(shortenToFit({ ...t, current: "A very long single clause title without any comma in it at all, really" }, 20)).toBeNull();
   });
+
+  it("German text is abbreviated before anything is dropped, and only German text", () => {
+    const de = { productId: 1, sku: "X", current: "Versandkarton 300 x 200 mm, Packung mit 25 Stück, inklusive Klebestreifen", facts: { weightKg: null, packQty: 25 } };
+    expect(shortenToFit(de, 70, "de")).toBe("Versandkarton 300 x 200 mm, Pckg. mit 25 St., inkl. Klebestreifen");
+    expect(shortenToFit(de, 45, "de")).toBe("Versandkarton 300 x 200 mm, Pckg. mit 25 St.");
+    expect(shortenToFit(de, 70, "en")).toBe("Versandkarton 300 x 200 mm, Packung mit 25 Stück");
+    expect(checkRewrite(de, shortenToFit(de, 70, "de")!, 70)).toEqual([]);
+  });
 });

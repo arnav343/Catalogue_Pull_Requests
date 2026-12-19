@@ -288,7 +288,7 @@ async function rewriteAndOpen(ctx: {
   const rewrites: Array<{ sku: string; text: string; reason: string }> = [...seed];
   const done = new Set(seed.map((r) => r.sku));
   for (const t of d.targets.filter((x) => !done.has(x.sku))) {
-    const text = shortenToFit(t, d.max);
+    const text = shortenToFit(t, d.max, d.locale);
     if (text === null) { log.add("error", `${t.sku}: cannot shorten without losing facts`); continue; }
     const dropped = t.current.length - text.length;
     rewrites.push({ sku: t.sku, text, reason: splitSentences(t.current).length > 1

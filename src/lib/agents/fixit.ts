@@ -214,21 +214,40 @@ export function splitSentences(text: string): string[] {
  * way by clauses (split at commas and dashes), keeping the first clause and every clause with a number. Returns null when it
  * cannot fit.
  */
-export function shortenToFit(target: RewriteTarget, max: number): string | null {
+/** Standard German abbreviations (Duden), used before dropping anything; no units, so quantities read the same. */
+const DE_ABBREVIATIONS: Array<[RegExp, string]> = [
+  [/\bzum Beispiel\b/g, "z. B."], [/\bbeziehungsweise\b/g, "bzw."], [/\binklusive\b/gi, "inkl."], [/\bexklusive\b/gi, "exkl."],
+  [/\b(?:circa|ungefähr)\b/gi, "ca."], [/\bStück\b/g, "St."], [/\bPackung\b/g, "Pckg."], [/\bund so weiter\b/g, "usw."],
+  [/\bmaximal\b/g, "max."], [/\bminimal\b/g, "min."], [/\bNummer\b/g, "Nr."],
+];
+export function abbreviateGerman(text: string): string {
+  return DE_ABBREVIATIONS.reduce((t, [re, short]) => t.replace(re, short), text);
+}
+
+/** Shortens a text to `max` characters without losing a fact; German text (locale "de") is abbreviated first. */
+export function shortenToFit(target: RewriteTarget, max: number, locale = ""): string | null {
+  // parts are chosen on the original text (an abbreviation's full stop is not a sentence end) and measured abbreviated
+  const finish = locale === "de" ? abbreviateGerman : (s: string) => s;
+  const r = shortenCore(target, max, finish);
+  return r === null ? null : finish(r);
+}
+
+function shortenCore(target: RewriteTarget, max: number, finish: (s: string) => string): string | null {
   const sentences = splitSentences(target.current);
   const factNumbers = [target.facts.weightKg, target.facts.packQty].filter((x): x is number => x !== null).map(String);
-  const bySentence = dropParts(sentences, sentences.slice(1).map(() => " "), (s, i) => i === 0 || numbersIn(s).some((n) => factNumbers.includes(n)), max);
+  const bySentence = dropParts(sentences, sentences.slice(1).map(() => " "), (s, i) => i === 0 || numbersIn(s).some((n) => factNumbers.includes(n)), max, finish);
   if (bySentence !== null || sentences.length > 1) return bySentence;
   // a title: clauses separated by commas or a dash ("…, black, 10 rolls", "… – Professional quality")
   const tokens = target.current.trim().split(/(,\s+|\s+[–—-]\s+)/);
   const parts = tokens.filter((_, i) => i % 2 === 0), seps = tokens.filter((_, i) => i % 2 === 1);
-  return parts.length > 1 ? dropParts(parts, seps, (c, i) => i === 0 || numbersIn(c).length > 0, max) : null;
+  return parts.length > 1 ? dropParts(parts, seps, (c, i) => i === 0 || numbersIn(c).length > 0, max, finish) : null;
 }
 
 /** Drops parts from the end (never a required one) until the text fits; seps[i] joins parts[i] and parts[i + 1]. */
-function dropParts(parts: string[], seps: string[], required: (part: string, i: number) => boolean, max: number): string | null {
+function dropParts(parts: string[], seps: string[], required: (part: string, i: number) => boolean, max: number, finish: (s: string) => string): string | null {
   const keep = parts.map(() => true);
   const text = () => parts.reduce((out, p, i) => (!keep[i] ? out : out ? `${out}${seps[i - 1] ?? " "}${p}` : p), "");
-  for (let i = parts.length - 1; i >= 0 && text().length > max; i--) if (!required(parts[i], i)) keep[i] = false;
-  return text().length <= max ? text() : null;
+  const len = () => finish(text()).length;
+  for (let i = parts.length - 1; i >= 0 && len() > max; i--) if (!required(parts[i], i)) keep[i] = false;
+  return len() <= max ? text() : null;
 }
