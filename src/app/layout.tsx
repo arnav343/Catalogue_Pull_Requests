@@ -14,8 +14,8 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="h-full antialiased">
-      <body className="min-h-full flex flex-col">
+    <html lang="en" className="h-full antialiased" suppressHydrationWarning>
+      <body className="min-h-full flex flex-col" suppressHydrationWarning>
         <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-canvas/90 px-4 backdrop-blur">
           <Suspense fallback={null}><MobileNav /></Suspense>
           <Link href="/pull-requests" aria-label="Catalogue Pull Requests" className="flex items-center gap-2.5">
