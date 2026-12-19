@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, ArrowLeftRight, Bot, ChartLine, Compass, Crosshair, GitPullRequest, Import, LayoutGrid, Menu, Network, Sparkles, Gauge, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeftRight, Bot, ChartLine, Compass, Crosshair, GitPullRequest, Import, LayoutGrid, Menu, MessageCircleQuestion, Network, Sparkles, Gauge, type LucideIcon } from "lucide-react";
 
 interface Item { href: string; label: string; icon: LucideIcon }
 
@@ -13,6 +13,7 @@ const GROUPS: Array<{ title?: string; hint?: string; items: Item[] }> = [
     { href: "/learned-fixes", label: "Learned fixes", icon: Sparkles },
     { href: "/catalogue", label: "Catalogue", icon: LayoutGrid },
     { href: "/channels", label: "Channels", icon: Network },
+    { href: "/ask", label: "Ask", icon: MessageCircleQuestion },
     { href: "/agents", label: "Agents", icon: Bot },
     { href: "/activity", label: "Activity", icon: Activity },
     { href: "/metrics", label: "Metrics", icon: Gauge },

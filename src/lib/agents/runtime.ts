@@ -49,6 +49,8 @@ export interface LoopResult {
   tokensIn: number;
   tokensOut: number;
   stopReason: string | null;
+  /** The text of the model's last reply (its answer when it stops without calling a tool). */
+  finalText: string;
 }
 
 export async function runToolLoop(opts: {
@@ -68,7 +70,7 @@ export async function runToolLoop(opts: {
     input_schema: z.toJSONSchema(t.input, { target: "draft-7" }) as Anthropic.Tool.InputSchema,
   }));
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: opts.prompt }];
-  const res: LoopResult = { finished: false, turns: 0, tokensIn: 0, tokensOut: 0, stopReason: null };
+  const res: LoopResult = { finished: false, turns: 0, tokensIn: 0, tokensOut: 0, stopReason: null, finalText: "" };
 
   while (res.turns < (opts.maxTurns ?? 8)) {
     res.turns++;
@@ -81,6 +83,7 @@ export async function runToolLoop(opts: {
     res.tokensOut += response.usage.output_tokens;
     res.stopReason = response.stop_reason;
     for (const b of response.content) if (b.type === "text" && b.text.trim()) log.add("think", "Agent", b.text.trim());
+    res.finalText = response.content.filter((b): b is Anthropic.TextBlock => b.type === "text").map((b) => b.text).join("").trim();
     messages.push({ role: "assistant", content: response.content });
 
     if (response.stop_reason === "pause_turn") continue;

@@ -9,6 +9,7 @@ import type { SearchResults } from "@/lib/queries/search";
 interface Entry { id: string; group: string; label: string; hint?: string; href: string; icon: LucideIcon }
 
 const ACTIONS: Entry[] = [
+  { id: "a-ask", group: "Actions", label: "Ask a question about the catalogue", href: "/ask", icon: Plus },
   { id: "a-csv", group: "Actions", label: "New pull request: CSV import", href: "/pull-requests/new?kind=bulk_import", icon: Plus },
   { id: "a-price", group: "Actions", label: "New pull request: price rule", href: "/pull-requests/new?kind=price_rule", icon: Plus },
   { id: "a-cat", group: "Actions", label: "New pull request: category remap", href: "/pull-requests/new?kind=category_change", icon: Plus },
