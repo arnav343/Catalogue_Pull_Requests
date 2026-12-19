@@ -41,8 +41,10 @@ sources (supplier / manual / rule / import) and the last commit per field.
 3. *(Optional, +20 s)* **Stress test** tab: *"And tomorrow?"* If suppliers raise the minimum advertised price by 5%,
    **3 more** ads break; by 10%, **8**; a 10% promotion on top, **11**. Without this change: **0**. The fuzzer ran
    880 edge-case variants (long names, missing GTIN, new sub-category, ...) in milliseconds.
-   Under the channel cards: **Revenue at risk if merged: €6,386** (range €5,049 – €7,578) over the next 28 days: what these
-   18 products made on Shopping ads, priced with what rejected listings cost before (PR #28: −100%).
+   Under the channel cards: **Revenue at risk if merged: €6,386**, the upper bound: everything these 18 products made on
+   Shopping ads in the last 28 days. Beside it, the calibrated estimate uses only rejections measured on the same
+   channel. None are measured on Shopping ads yet, so the page says so. The marketplace's −100% (PR #28) is shown
+   but not used.
 4. Click **Merge the 22 safe products** (the 18 breaking ones are held back): 22 products get the discount, one commit,
    one release. *(Alternative, +15 s)* Press **Apply 18 suggested fixes** in the red strip: each breaking price is set to
    the minimum advertised price instead, *Your review* shows **18 fixed, 0 breaking**, and **Approve & merge** gives
@@ -124,7 +126,7 @@ Do this **after** the Fix-it bonus.
 3. Change point **2026-11-16**, drop **−35%**. **Likely cause: Marketplace contract v2**, high confidence, explains
    **91%** of the drop; badge *channel change, not our release*. Our 6 releases in the window explain 0–2%. There is
    nothing to revert: **Fix with agent** shortens the titles (offline it drops parts without a number, e.g.
-   "…, black, 10 rolls" → "…, 10 rolls"), checks them, and opens a PR that restores **22 listings**. It leaves the 8
+   "…, black, 10 rolls" → "…, 10 rolls"), checks them, and opens a PR that restores **23 listings**. It leaves the 6
    titles the team edited by hand alone.
 4. *(Optional)* On the contract page, **Propose change** on any rule (e.g. Shopping ads price) shows how many listings
    it would reject *before* the channel switches it on. (Reseed afterwards.)

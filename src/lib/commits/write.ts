@@ -4,6 +4,7 @@ import { changes, commits, fieldState } from "@/db/schema";
 import type { Executor } from "@/db/client";
 import { applyCommit, type ChangeInput, type ChangeRecord, type StateMap } from "./replay";
 import { fieldKey, normalizeValue, type AuthorType, type Value } from "../values";
+import { inIds } from "@/db/inIds";
 
 export interface NewCommit {
   author: string;
@@ -35,7 +36,7 @@ async function loadState(ex: Executor, inputs: ChangeInput[]): Promise<StateMap>
   const attrKeys = [...new Set(inputs.map((c) => c.attributeKey))];
   for (const ids of chunk(productIds, 5000)) {
     const rows = await ex.select().from(fieldState)
-      .where(and(inArray(fieldState.productId, ids), inArray(fieldState.attributeKey, attrKeys)));
+      .where(and(inIds(fieldState.productId, ids), inArray(fieldState.attributeKey, attrKeys)));
     for (const r of rows) {
       state.set(fieldKey(r.productId, r.attributeKey, r.locale), {
         productId: r.productId, attributeKey: r.attributeKey, locale: r.locale,

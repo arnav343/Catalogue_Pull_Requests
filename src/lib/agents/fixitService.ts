@@ -1,14 +1,15 @@
 // Fix-it agent, database side: load a failing rule, diagnose it, let the agent (or the offline fallback) propose
 // rewrites that pass every check, open a pull request authored by the agent, and store the full run log.
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import { evaluate } from "../channels/engine";
 import { createPullRequest, loadCatalogue, loadChannels } from "../pr/service";
 import { feedKey, fieldKey, formatValue, normalizeValue } from "../values";
-import { checkRewrites, diagnose, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin, type RewriteCheck } from "./fixit";
+import { checkRewrites, splitPassing, diagnose, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin, type RewriteCheck } from "./fixit";
 import { agentClient, agentModel, runToolLoop, StepLog, type AnyTool } from "./runtime";
+import { inIds } from "@/db/inIds";
 
 export const FIXIT_AUTHOR = "Fix-it agent";
 
@@ -25,7 +26,7 @@ async function loadOrigins(productIds: number[], attributeKey: string, locale: s
     .leftJoin(s.pullRequests, eq(s.pullRequests.mergeCommitId, s.fieldState.lastCommitId))
     .leftJoin(s.changes, and(eq(s.changes.commitId, s.fieldState.lastCommitId), eq(s.changes.productId, s.fieldState.productId),
       eq(s.changes.attributeKey, s.fieldState.attributeKey), eq(s.changes.locale, s.fieldState.locale)))
-    .where(and(inArray(s.fieldState.productId, productIds), eq(s.fieldState.attributeKey, attributeKey), eq(s.fieldState.locale, locale)));
+    .where(and(inIds(s.fieldState.productId, productIds), eq(s.fieldState.attributeKey, attributeKey), eq(s.fieldState.locale, locale)));
   for (const r of rows) out.set(fieldKey(r.productId, attributeKey, locale), { commitId: r.commitId, prId: r.prId, prTitle: r.prTitle, oldValue: normalizeValue(r.oldValue) });
   return out;
 }
@@ -38,7 +39,7 @@ function describeCheck(c: RewriteCheck): string {
   return lines.join("\n");
 }
 
-function prDescription(d: RewriteDiagnosis, channelName: string, rule: string, rewrites: Array<{ sku: string; text: string; reason?: string }>, check: RewriteCheck, runId: number, requestedBy: string, mode: string): string {
+function prDescription(d: RewriteDiagnosis, channelName: string, rule: string, rewrites: Array<{ sku: string; text: string; reason?: string }>, check: RewriteCheck, runId: number, requestedBy: string, mode: string, leftOut: Array<{ sku: string; why: string }> = []): string {
   const lines = [
     `Opened by the ${FIXIT_AUTHOR} (agent run #${runId}, ${mode === "llm" ? "AI" : "offline fallback"}), requested by ${requestedBy}.`,
     `Goal: fix "${rule}" in ${channelName} for ${d.targets.length} product${d.targets.length === 1 ? "" : "s"}.`,
@@ -50,6 +51,10 @@ function prDescription(d: RewriteDiagnosis, channelName: string, rule: string, r
     "- no manual fix by the team was changed",
   ];
   if (d.skippedManual.length) lines.push(`- left alone because the team edited them by hand: ${d.skippedManual.join(", ")}`);
+  if (leftOut.length) {
+    lines.push("", `Not in this PR (${leftOut.length} of ${d.targets.length}): the agent couldn't shorten these without losing facts. They stay rejected until someone rewrites them by hand:`);
+    for (const l of leftOut) lines.push(`- ${l.sku}: ${l.why}`);
+  }
   const reasons = rewrites.filter((r) => r.reason);
   if (reasons.length) { lines.push("", "What changed:"); for (const r of reasons) lines.push(`- ${r.sku}: ${r.reason}`); }
   lines.push("", "Review the wording, then merge or reject. The agent cannot merge.");
@@ -161,13 +166,14 @@ async function rewriteAndOpen(ctx: {
   const { d, log } = ctx;
   const field = feedKey(d.attributeKey, d.locale);
   const check = (rewrites: Array<{ sku: string; text: string }>) => checkRewrites({ channels: ctx.channels, catalogue: ctx.catalogue, diagnosis: d, rewrites });
-  const open = async (title: string, rewrites: Array<{ sku: string; text: string; reason?: string }>, mode: string): Promise<{ id: number | null; c: RewriteCheck }> => {
-    const c = check(rewrites); // enforced again here: the model cannot open a PR that fails a check
+  const open = async (title: string, rewrites: Array<{ sku: string; text: string; reason?: string }>, mode: string, leftOut: Array<{ sku: string; why: string }> = []): Promise<{ id: number | null; c: RewriteCheck }> => {
+    // enforced again here: the model cannot open a PR that fails a check (a partial PR only leaves out the listed SKUs)
+    const c = leftOut.length ? checkRewrites({ channels: ctx.channels, catalogue: ctx.catalogue, diagnosis: d, rewrites, requireAll: false }) : check(rewrites);
     log.add("check", c.ok ? "Final check before opening the PR: passed" : "Final check before opening the PR: failed", describeCheck(c), c.impact);
     if (!c.ok) return { id: null, c };
     const id = await createPullRequest({
       title, kind: "agent_fix", createdBy: FIXIT_AUTHOR,
-      description: prDescription(d, ctx.channel.name, ctx.rule, rewrites, c, ctx.runId, ctx.requestedBy, mode),
+      description: prDescription(d, ctx.channel.name, ctx.rule, rewrites, c, ctx.runId, ctx.requestedBy, mode, leftOut),
       rows: c.proposals,
     });
     return { id, c };
@@ -239,9 +245,18 @@ async function rewriteAndOpen(ctx: {
   log.add("tool", "Proposes rewrites (offline method: drop closing sentences, or title clauses, without facts)", rewrites.map((r) => `${r.sku} (${r.text.length} chars): ${r.text}`).join("\n\n"));
   const first = check(rewrites);
   log.add("check", first.ok ? "Checks passed" : "Checks found problems", describeCheck(first), first.impact);
-  if (!first.ok) return { prId: null, fixed: 0, tokensIn: 0, tokensOut: 0 };
-  const o = await open(defaultTitle, rewrites, "scripted");
-  return { prId: o.id, fixed: o.c.impact.fixedErrors, tokensIn: 0, tokensOut: 0 };
+  if (first.ok) {
+    const o = await open(defaultTitle, rewrites, "scripted");
+    return { prId: o.id, fixed: o.c.impact.fixedErrors, tokensIn: 0, tokensOut: 0 };
+  }
+  // partial PR: one listing the agent can't fix shouldn't hold back the ones it can. Keep the rewrites that pass on
+  // their own, list the rest, and check the smaller set again (impact preview included).
+  const { passing, leftOut } = splitPassing(first, rewrites);
+  if (!passing.length) return { prId: null, fixed: 0, tokensIn: 0, tokensOut: 0 };
+  log.add("result", `Opening a partial pull request: ${passing.length} of ${d.targets.length} listings`, leftOut.map((l) => `${l.sku}: ${l.why}`).join("\n"));
+  const title = `Shorten ${field} to fit ${ctx.channel.name} (${passing.length} of ${d.targets.length} products)`;
+  const o = await open(title, passing, "scripted", leftOut);
+  return { prId: o.id, fixed: o.id ? o.c.impact.fixedErrors : 0, tokensIn: 0, tokensOut: 0 };
 }
 
 export async function listAgentRuns() {

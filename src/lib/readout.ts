@@ -338,7 +338,9 @@ export interface RevenueAtRisk {
   products: number;
   /** Revenue of these products on the channel over the last 28 days. */
   baseline: number;
-  /** Loss over the next 28 days: expected value and range. */
+  /** Upper bound: every euro these products made there in the last 28 days is lost (week-to-week average × 4). */
+  upperBound: number;
+  /** Loss over the next 28 days: expected value and range (equal to the upper bound when there is no evidence). */
   expected: number;
   low: number;
   high: number;
@@ -362,5 +364,5 @@ export function revenueAtRisk(daily: number[], products: number, evidence: Array
   const clamp = (x: number) => Math.min(1, Math.max(0, x));
   const loss = pooled ? { value: clamp(-pooled.lift), lo: clamp(-pooled.hi), hi: clamp(-pooled.lo), n: pooled.n } : null;
   const share = loss ?? { value: 1, lo: 1, hi: 1 };
-  return { products, baseline, expected: 4 * wm * share.value, low: revLo * share.lo, high: revHi * share.hi, lossShare: loss };
+  return { products, baseline, upperBound: 4 * wm, expected: 4 * wm * share.value, low: revLo * share.lo, high: revHi * share.hi, lossShare: loss };
 }

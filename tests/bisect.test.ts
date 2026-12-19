@@ -1,6 +1,6 @@
 // Bisect on the seeded sales: incident 4 (the day-62 category remap) must come out on top.
 import { describe, expect, it } from "vitest";
-import { detectChangePoint, lastDays, runBisect, type BisectRelease } from "@/lib/bisect";
+import { MIN_CONTROL, detectChangePoint, lastDays, runBisect, type BisectRelease } from "@/lib/bisect";
 import { buildDataset, dayToIso } from "@/lib/seed/dataset";
 import { generateSales } from "@/lib/seed/sales";
 import { fieldKey } from "@/lib/values";
@@ -67,5 +67,35 @@ describe("quick ranges", () => {
     expect(lastDays("2026-12-01", 30)).toEqual({ from: "2026-11-02", to: "2026-12-01" });
     expect(lastDays("2026-12-01", 90)).toEqual({ from: "2026-09-03", to: "2026-12-01" }); // the whole seeded history
     expect(lastDays("2026-03-01", 1)).toEqual({ from: "2026-03-01", to: "2026-03-01" });
+  });
+});
+
+describe("confidence guard", () => {
+  const n = 40, cpDay = 20;
+  const isoDays = Array.from({ length: n }, (_, i) => new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10));
+  const series = (drop: boolean) => Array.from({ length: n }, (_, i) => (drop && i >= cpDay ? 2 : 10) + (i % 3) * 0.1);
+  const release = (prId: number, productIds: number[]) => ({ prId, title: `PR ${prId}`, author: "a", publishedOn: isoDays[cpDay - 2], productIds, fields: ["x"] });
+
+  it("a release that touched every selling product is not 'high': nothing untouched to compare against", () => {
+    const values = new Map([1, 2, 3, 4].map((id) => [id, series(true)]));
+    const res = runBisect({ days: isoDays, values, releases: [release(1, [1, 2, 3, 4])], windowFrom: isoDays[0], windowTo: isoDays[n - 1] });
+    expect(res.candidates[0]).toMatchObject({ confidence: "medium", controlSize: 0, caveat: expect.stringMatching(/nothing untouched/) });
+  });
+
+  it("a small control group caps confidence at medium; a big one allows high", () => {
+    const make = (controls: number) => new Map([...[1, 2].map((id) => [id, series(true)] as const), ...Array.from({ length: controls }, (_, k) => [100 + k, series(false)] as const)]);
+    const few = runBisect({ days: isoDays, values: make(MIN_CONTROL - 1), releases: [release(1, [1, 2])], windowFrom: isoDays[0], windowTo: isoDays[n - 1] });
+    expect(few.candidates[0]).toMatchObject({ confidence: "medium", controlSize: MIN_CONTROL - 1 });
+    const many = runBisect({ days: isoDays, values: make(MIN_CONTROL), releases: [release(1, [1, 2])], windowFrom: isoDays[0], windowTo: isoDays[n - 1] });
+    expect(many.candidates[0]).toMatchObject({ confidence: "high", controlSize: MIN_CONTROL });
+    expect(many.candidates[0].caveat).toBeUndefined();
+  });
+
+  it("two releases that explain about the same share: ambiguous, neither is 'high'", () => {
+    const values = new Map([...[1, 2].map((id) => [id, series(true)] as const), ...Array.from({ length: 10 }, (_, k) => [100 + k, series(false)] as const)]);
+    const res = runBisect({ days: isoDays, values, releases: [release(1, [1, 2]), release(2, [1, 2])], windowFrom: isoDays[0], windowTo: isoDays[n - 1] });
+    expect(res.ambiguous).toBe(true);
+    expect(res.candidates.map((c) => c.confidence)).toEqual(["medium", "medium"]);
+    expect(res.candidates[0].caveat).toMatch(/explains almost as much/);
   });
 });

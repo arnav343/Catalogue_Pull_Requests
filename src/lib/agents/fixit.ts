@@ -149,6 +149,19 @@ export interface RewriteCheck {
   proposals: Proposal[];
 }
 
+/**
+ * A partial fix: the rewrites that pass on their own, and the targets left out (no rewrite, or a rewrite with
+ * problems). The passing set must still be checked again as a whole (requireAll: false) before a PR is opened.
+ */
+export function splitPassing<R extends { sku: string }>(check: RewriteCheck, rewrites: R[]): { passing: R[]; leftOut: Array<{ sku: string; why: string }> } {
+  const failing = new Map(check.perProduct.filter((p) => p.problems.length).map((p) => [p.sku, p.problems.join(" ")]));
+  const leftOut = [
+    ...check.missing.map((sku) => ({ sku, why: "no sentence or clause can go without dropping a fact" })),
+    ...[...failing].map(([sku, why]) => ({ sku, why })),
+  ];
+  return { passing: rewrites.filter((r) => !failing.has(r.sku) && !check.unknown.includes(r.sku)), leftOut };
+}
+
 /** Checks a set of rewrites: each one on its own, then all together through the impact preview. */
 export function checkRewrites(input: {
   channels: ChannelDef[]; catalogue: Map<number, ProductState>; diagnosis: Extract<Diagnosis, { kind: "rewrite_text" }>;

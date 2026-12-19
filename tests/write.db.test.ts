@@ -1,45 +1,27 @@
 // Write paths against a real database: merge, concurrent merges, leave out, revert, supplier conflicts.
 // Each run creates its own throwaway database next to the configured one (migrated and seeded, without sales),
 // so the demo database is never touched. Skipped when Postgres is not reachable (run `npm run db:up` first).
-import { spawnSync } from "node:child_process";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import postgres from "postgres";
+import type postgres from "postgres";
 import { replay, diffStates, type CommitRecord, type StateMap } from "@/lib/commits/replay";
 import { fieldKey, normalizeValue, type AuthorType, type Provenance, type Value } from "@/lib/values";
+import { throwawayDb } from "./helpers/throwawayDb";
 
-const base = process.env.DATABASE_URL ?? "postgres://cpr:cpr@localhost:5433/cpr";
-const name = `cpr_wtest_${process.pid}_${Date.now() % 100000}`;
-const url = Object.assign(new URL(base), { pathname: `/${name}` }).toString();
-const admin = postgres(base, { max: 1, connect_timeout: 3, onnotice: () => {} });
-const dbUp = await admin`select 1`.then(() => true, () => false);
+const tdb = await throwawayDb("wtest", { lite: true });
+const dbUp = tdb.available;
 
 let svc: typeof import("@/lib/pr/service");
 let feeds: typeof import("@/lib/merge/service");
 let sql: postgres.Sql;
 
-function run(script: string) {
-  const r = spawnSync(process.execPath, ["node_modules/tsx/dist/cli.mjs", script], { env: { ...process.env, DATABASE_URL: url, SEED_LITE: "1" }, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`${script} failed: ${r.stderr || r.stdout}`);
-}
-
 beforeAll(async () => {
   if (!dbUp) return;
-  await admin.unsafe(`create database ${name}`);
-  run("scripts/migrate.ts");
-  run("scripts/seed.ts");
-  process.env.DATABASE_URL = url; // before the app's db client is first imported
+  sql = await tdb.setUp();
   svc = await import("@/lib/pr/service");
   feeds = await import("@/lib/merge/service");
-  sql = postgres(url, { max: 2, onnotice: () => {} });
 }, 240_000);
 
-afterAll(async () => {
-  if (!dbUp) return admin.end();
-  await (await import("@/db/client")).sql.end();
-  await sql?.end();
-  await admin.unsafe(`drop database if exists ${name} with (force)`);
-  await admin.end();
-});
+afterAll(() => tdb.tearDown());
 
 async function field(productId: number, key: string, locale = "") {
   const [r] = await sql<{ value: unknown; provenance: Provenance }[]>`select value, provenance from field_state where product_id = ${productId} and attribute_key = ${key} and locale = ${locale}`;
@@ -106,6 +88,16 @@ describe.skipIf(!dbUp)("write paths", () => {
     await svc.mergePullRequest(id, { mergedBy: "x" });
     await expect(svc.resolveConflictRow(id, conflicts[0].id, "take_theirs")).rejects.toThrow(/merged/);
     await expect(svc.bulkResolveConflicts(id, conflicts[0].attribute_key, conflicts[0].locale, "take_theirs")).rejects.toThrow(/merged/);
+  });
+
+  it("ID lists longer than Postgres' 65,535-parameter limit work (large reverts, merges and bisects)", async () => {
+    const { db } = await import("@/db/client");
+    const s = await import("@/db/schema");
+    const { inIds } = await import("@/db/inIds");
+    const { sql } = await import("drizzle-orm");
+    const ids = Array.from({ length: 70_000 }, (_, i) => i + 1);
+    const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(s.fieldState).where(inIds(s.fieldState.productId, ids));
+    expect(r.n).toBeGreaterThan(0);
   });
 
   it("after all of the above, replaying every commit rebuilds field_state exactly (values and provenance)", async () => {

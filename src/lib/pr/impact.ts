@@ -103,13 +103,17 @@ export function computeImpact(channels: ChannelDef[], catalogue: Map<number, Pro
     const facetsEmptied = added.filter((i) => i.ruleType === "not_empty_facet");
 
     for (const i of added) if (i.severity === "error" && i.productId !== null) breaking.add(i.productId);
-    // a product breaks a facet if, in an emptied category, its own facet value went from set to empty
+    // a product breaks a facet if it took the last value out of an emptied group: its own value went from set to
+    // empty while it stayed in the group, or it left the group (a category move) carrying a value with it
     for (const f of facetsEmptied) {
       const field = ch.rules[f.ruleIndex].field;
+      const group = String(ch.rules[f.ruleIndex].params.groupBy ?? "category");
+      const has = (v: unknown) => v !== null && v !== undefined && v !== "";
       for (const id of affected) {
         const ra = a.records.get(id)!, rb = b.records.get(id)!;
-        const group = String(ch.rules[f.ruleIndex].params.groupBy ?? "category");
-        if (String(ra.fields[group]) === f.group && ra.fields[field] === null && rb.fields[field] !== null) breaking.add(id);
+        const wasIn = String(rb.fields[group]) === f.group, isIn = String(ra.fields[group]) === f.group;
+        if (isIn && !has(ra.fields[field]) && has(rb.fields[field])) breaking.add(id);
+        if (wasIn && !isIn && has(rb.fields[field])) breaking.add(id);
       }
     }
 

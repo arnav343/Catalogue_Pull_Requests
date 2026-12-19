@@ -94,3 +94,20 @@ describe("CSV import", () => {
     expect(res.proposals).toEqual([{ productId: p.id, attributeKey: "net_price", locale: "", baseValue: p.fields.net_price, proposedValue: 7.25 }]);
   });
 });
+
+describe("emptied filters are blamed on the products that emptied them", () => {
+  it("moving products out of a category blames them for the emptied filter, not 'no product'", () => {
+    // every product but one leaves the category; the one that stays has its colour cleared (so the category still exists)
+    const byCat = Map.groupBy(all, (p) => String(p.fields.category_path));
+    const [cat, members] = [...byCat].find(([, ps]) => ps.length >= 3 && ps.every((p) => p.fields.colour))!;
+    const other = [...byCat.keys()].find((c) => c !== cat)!;
+    const [stays, ...moved] = members;
+    const proposals = [
+      { productId: stays.id, attributeKey: "colour", locale: "", baseValue: stays.fields.colour, proposedValue: null },
+      ...moved.map((p) => ({ productId: p.id, attributeKey: "category_path", locale: "", baseValue: cat, proposedValue: other })),
+    ];
+    const impact = computeImpact(CHANNELS, catalogue, proposals);
+    expect(ch(impact, "b2b_shop").facetsEmptied.map((f) => [f.field, f.group])).toContainEqual(["facet_colour", cat]);
+    expect(impact.breakingProductIds).toEqual(expect.arrayContaining(members.map((p) => p.id)));
+  });
+});

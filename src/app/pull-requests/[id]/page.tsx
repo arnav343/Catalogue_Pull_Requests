@@ -42,8 +42,9 @@ export default async function PrPage({ params, searchParams }: { params: Promise
   // open pull requests: what the predicted rejections would cost, priced from past releases
   const atRisk = pr.status === "open" ? await revenueAtRiskForPr(impact) : null;
   const channelNames = Object.fromEntries(channels.map((c) => [c.key, c.name]));
-  const riskTotal = atRisk?.risks.reduce((s, r) => ({ expected: s.expected + r.expected, high: s.high + r.high }), { expected: 0, high: 0 });
-  const riskEur = riskTotal && riskTotal.high > 0 ? riskTotal.expected : null;
+  // the upper bound (a full loss of the last 28 days' revenue); the Revenue at risk box puts the calibrated estimate beside it
+  const riskTotal = atRisk?.risks.reduce((s, r) => ({ upper: s.upper + r.upperBound, high: s.high + r.high }), { upper: 0, high: 0 });
+  const riskEur = riskTotal && riskTotal.high > 0 ? riskTotal.upper : null;
   const rejected = impact.channels.reduce((n, c) => n + c.listingsRejected.length, 0);
   const conflicts = rows.filter((r) => r.conflict);
   const tab = one(sp.tab) || (conflicts.length && pr.status === "open" ? "conflicts" : "impact");
@@ -189,7 +190,7 @@ function DecisionStrip({ prId, breaking, products, rejected, riskEur, fixes, blo
       <div className="mt-0.5 flex flex-wrap items-baseline gap-x-5 gap-y-1">
         <span className="text-lg font-semibold text-danger">{breaking} of {products} products break</span>
         {rejected > 0 && <span><b className="tabular">{rejected}</b> listing{rejected === 1 ? "" : "s"} rejected</span>}
-        {riskEur !== null && <span><b className="tabular">{eur(riskEur)}</b> revenue at risk <span className="text-muted">(28 days)</span></span>}
+        {riskEur !== null && <span><b className="tabular">{eur(riskEur)}</b> revenue at risk <span className="text-muted">(28 days, upper bound)</span></span>}
       </div>
       <div className="mt-3 flex flex-wrap gap-2">
         {fixes > 0 && (
@@ -258,7 +259,7 @@ function Actions({ prId, status, openRevert, mergedRevert, breaking, rejected, r
         <form action={mergePr}><input type="hidden" name="id" value={prId} />
           {breaking ? (
             <ConfirmButton disabled={blocked} confirmLabel="Yes, merge anyway" className={`w-full ${btn("danger")}`}
-              message={<>{breaking} product{breaking === 1 ? "" : "s"} will break on at least one channel{rejected ? <>, {rejected} listing{rejected === 1 ? "" : "s"} rejected</> : null}{riskEur ? <>, about <b>{eur(riskEur)}</b> revenue at risk over 28 days</> : null}.</>}>
+              message={<>{breaking} product{breaking === 1 ? "" : "s"} will break on at least one channel{rejected ? <>, {rejected} listing{rejected === 1 ? "" : "s"} rejected</> : null}{riskEur ? <>, up to <b>{eur(riskEur)}</b> revenue at risk over 28 days</> : null}.</>}>
               Merge anyway ({breaking} breaking)
             </ConfirmButton>
           ) : (

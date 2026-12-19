@@ -6,6 +6,7 @@ import { normalizeValue, type Value } from "../values";
 import { createPullRequest, loadCatalogue, PrError, type NewPrRow } from "../pr/service";
 import { mergeFeed, type FeedMergeResult, type FeedRow } from "./threeWay";
 import { replayOnFeedRows } from "../learn/service";
+import { inIds } from "@/db/inIds";
 
 export async function loadFeedRows(feedId: number): Promise<FeedRow[]> {
   const rows = await db.select().from(s.supplierFeedRows).where(eq(s.supplierFeedRows.feedId, feedId)).orderBy(asc(s.supplierFeedRows.sku));
@@ -24,14 +25,15 @@ export async function previewFeedMerge(feedId: number): Promise<{ feed: typeof s
   const [feed] = await db.select().from(s.supplierFeeds).where(eq(s.supplierFeeds.id, feedId));
   if (!feed) return null;
   const previous = await previousFeed(feed);
-  const [next, prevRows, catalogue, supplierProducts] = await Promise.all([
+  const [next, prevRows, catalogue, allProducts] = await Promise.all([
     loadFeedRows(feed.id), previous ? loadFeedRows(previous.id) : Promise.resolve([]), loadCatalogue(),
-    db.select({ id: s.products.id }).from(s.products).where(eq(s.products.supplier, feed.supplier)),
+    db.select({ id: s.products.id, sku: s.products.sku, supplier: s.products.supplier }).from(s.products),
   ]);
-  const ids = new Set(supplierProducts.map((p) => p.id));
+  const ids = new Set(allProducts.filter((p) => p.supplier === feed.supplier).map((p) => p.id));
+  const foreignSkus = new Set(allProducts.filter((p) => p.supplier !== feed.supplier).map((p) => p.sku));
   // products created by a still-open PR for this feed have no fields yet; treat them as not existing
   const mine = [...catalogue.products.values()].filter((p) => ids.has(p.id) && Object.keys(p.fields).length > 0);
-  return { feed, previous, merge: mergeFeed({ previous: prevRows, next, catalogue: mine, provenance: catalogue.provenance }) };
+  return { feed, previous, merge: mergeFeed({ previous: prevRows, next, catalogue: mine, provenance: catalogue.provenance, foreignSkus }) };
 }
 
 export async function listFeeds() {
@@ -77,7 +79,7 @@ export async function createSupplierFeedPr(feedId: number, createdBy: string): P
     const updated = [...new Set(merge.updates.map((u) => u.productId!))];
     if (updated.length) {
       const cats = await tx.select({ id: s.fieldState.productId, value: s.fieldState.value }).from(s.fieldState)
-        .where(and(inArray(s.fieldState.productId, updated), eq(s.fieldState.attributeKey, "category_path"), eq(s.fieldState.locale, "")));
+        .where(and(inIds(s.fieldState.productId, updated), eq(s.fieldState.attributeKey, "category_path"), eq(s.fieldState.locale, "")));
       for (const c of cats) categories.set(c.id, String(c.value ?? ""));
     }
     for (const a of merge.additions) categories.set(created.get(a.sku)!, String(a.data.category_path ?? ""));

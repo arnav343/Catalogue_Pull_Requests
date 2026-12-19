@@ -1,9 +1,10 @@
 // Loads sales and releases for bisect, runs it, records runs. Revert PRs live in pr/service.ts.
-import { eq, inArray, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import * as s from "@/db/schema";
 import { runBisect, type BisectRelease, type BisectResult } from "./bisect";
 import { loadCatalogue, PrError } from "./pr/service";
+import { inIds } from "@/db/inIds";
 
 export type Metric = "revenue" | "units" | "rank";
 export interface BisectParams { metric: Metric; channel: string; category: string; brand: string; from: string; to: string }
@@ -37,7 +38,7 @@ export async function bisect(params: BisectParams): Promise<{ result: BisectResu
   const start = new Date(Date.parse(params.from) - 7 * 86_400_000).toISOString().slice(0, 10);
   const rows = selected.length ? await db.execute<{ date: string; product_id: number; units: number; revenue: number; rank: number | null }>(sql`
     select to_char(date, 'YYYY-MM-DD') as date, product_id, units, revenue, rank from sales_daily
-    where channel_id = ${channel.id} and date between ${start} and ${params.to} and ${inArray(s.salesDaily.productId, selected)}
+    where channel_id = ${channel.id} and date between ${start} and ${params.to} and ${inIds(s.salesDaily.productId, selected)}
     order by date`) : [];
   const days = [...new Set(rows.map((r) => r.date))].sort();
   const dayIdx = new Map(days.map((d, i) => [d, i]));

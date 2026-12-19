@@ -199,12 +199,19 @@ export async function allReadouts(): Promise<{ readouts: ReleaseReadout[]; memor
   return { readouts, memory, evidence, dataTo: ctx.matrix.days.at(-1) ?? "", ms: performance.now() - t0 };
 }
 
-export interface ChannelRisk extends RevenueAtRisk { channel: string; evidence: RejectionEvidence[] }
+export interface ChannelRisk extends RevenueAtRisk {
+  channel: string;
+  /** Past rejections measured on this channel: the only evidence used for the estimate. */
+  evidence: RejectionEvidence[];
+  /** Rejections measured on other channels: shown for context, never used (a marketplace delisting says little about an ad). */
+  otherEvidence: RejectionEvidence[];
+}
 
 /**
  * Revenue at risk for an open pull request: on each channel where the preview says listings would be rejected, the
- * revenue those products made over the last 28 days of sales, times the share of revenue lost when listings were
- * rejected before.
+ * revenue those products made over the last 28 days of sales (the upper bound), and an estimate: that revenue times
+ * the share lost when listings were rejected before on the same channel. With no evidence on that channel the
+ * estimate stays at the upper bound and the page says so.
  */
 export async function revenueAtRiskForPr(impact: Impact): Promise<{ risks: ChannelRisk[]; dataTo: string }> {
   const rejecting = impact.channels.filter((c) => c.listingsRejected.length);
@@ -216,7 +223,8 @@ export async function revenueAtRiskForPr(impact: Impact): Promise<{ risks: Chann
     const sales = ctx.matrix.sales.get(c.key);
     if (!sales) continue; // channels without sales data (PDF catalogue, translations)
     const daily = ctx.matrix.days.map((_, i) => c.listingsRejected.reduce((s, id) => s + (sales.get(id)?.[i] ?? 0), 0));
-    risks.push({ channel: c.key, evidence, ...revenueAtRisk(daily, c.listingsRejected.length, evidence) });
+    const same = evidence.filter((e) => e.channel === c.key);
+    risks.push({ channel: c.key, evidence: same, otherEvidence: evidence.filter((e) => e.channel !== c.key), ...revenueAtRisk(daily, c.listingsRejected.length, same) });
   }
   return { risks, dataTo: ctx.matrix.days.at(-1) ?? "" };
 }

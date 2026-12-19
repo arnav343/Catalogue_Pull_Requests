@@ -37,7 +37,16 @@ export interface Candidate {
   explainedShare: number;   // 0..1 of the total drop
   excessDrop: number;
   confidence: "high" | "medium" | "low";
+  /** Untouched products the candidate was compared against (difference-in-differences needs a real control group). */
+  controlSize: number;
+  /** Why confidence was capped below what the explained share alone would give. */
+  caveat?: string;
 }
+
+/** Fewest untouched products with sales before the drop for a "high confidence" verdict. */
+export const MIN_CONTROL = 5;
+/** Two candidates whose explained shares are closer than this are a close call: neither gets "high". */
+export const CLOSE_CALL = 0.15;
 
 export interface BisectStep { lo: number; hi: number; mid: number; prId: number; verdict: "good" | "bad"; explained: number }
 
@@ -57,6 +66,8 @@ export interface BisectResult {
   candidates: Candidate[];
   steps: BisectStep[];
   firstBad: BisectRelease | null;
+  /** The top two candidates explain about the same share: the data can't tell them apart. */
+  ambiguous: boolean;
 }
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
@@ -88,17 +99,23 @@ export function detectChangePoint(series: number[], from: number, to: number, sp
 }
 
 /** Drop on `touched` beyond what the control group did, as a share of the total drop (difference-in-differences). */
+function label2(c: Candidate) {
+  return c.release.contract ? `${c.release.contract.channelName} rule change v${c.release.contract.version}` : `PR #${c.release.prId}`;
+}
+
 function explained(values: Map<number, number[]>, all: number[], touched: Set<number>, cp: number, span: number, n: number) {
   const pre = (ids: number[]) => mean(sumSeries(values, ids, n).slice(cp - span, cp));
   const post = (ids: number[]) => mean(sumSeries(values, ids, n).slice(cp, cp + span));
   const t = all.filter((id) => touched.has(id)), c = all.filter((id) => !touched.has(id));
-  if (!t.length) return { share: 0, excess: 0 };
+  if (!t.length) return { share: 0, excess: 0, control: c.length };
   const preT = pre(t), postT = post(t);
   const preC = pre(c), postC = post(c);
+  // only untouched products that sold something before the drop say anything about the trend
+  const control = c.filter((id) => (values.get(id) ?? []).slice(cp - span, cp).some((v) => v > 0)).length;
   const rControl = preC > 0 ? (postC - preC) / preC : 0;
   const excess = preT * (1 + rControl) - postT;
   const total = pre(all) - post(all);
-  return { share: total > 0 ? Math.max(0, Math.min(1, excess / total)) : 0, excess };
+  return { share: total > 0 ? Math.max(0, Math.min(1, excess / total)) : 0, excess, control };
 }
 
 export function runBisect(input: BisectInput): BisectResult {
@@ -110,7 +127,7 @@ export function runBisect(input: BisectInput): BisectResult {
   const from = Math.max(0, input.days.findIndex((d) => d >= input.windowFrom));
   const toIdx = input.days.findLastIndex((d) => d <= input.windowTo);
   const cp0 = detectChangePoint(total, from, toIdx < 0 ? n - 1 : toIdx, span);
-  if (!cp0) return { series, changePoint: null, totalDrop: 0, candidates: [], steps: [], firstBad: null };
+  if (!cp0) return { series, changePoint: null, totalDrop: 0, candidates: [], steps: [], firstBad: null, ambiguous: false };
   const changePoint: ChangePoint = { ...cp0, date: input.days[cp0.index] };
   const totalDrop = (cp0.before - cp0.after);
 
@@ -123,9 +140,23 @@ export function runBisect(input: BisectInput): BisectResult {
   const candidates: Candidate[] = ordered.map((release): Candidate => {
     const touched = new Set(release.productIds.filter((id) => inSel.has(id)));
     const e = explained(input.values, all, touched, cp0.index, span, n);
+    let confidence: Candidate["confidence"] = e.share >= 0.6 ? "high" : e.share >= 0.3 ? "medium" : "low";
+    let caveat: string | undefined;
+    if (confidence === "high" && e.control < MIN_CONTROL) {
+      confidence = "medium";
+      caveat = e.control === 0 ? "it touched every product with sales, so there is nothing untouched to compare against"
+        : `only ${e.control} untouched product${e.control === 1 ? "" : "s"} to compare against`;
+    }
     return { release, touched: touched.size, explainedShare: Math.round(e.share * 1000) / 1000, excessDrop: Math.round(e.excess * 100) / 100,
-      confidence: e.share >= 0.6 ? "high" : e.share >= 0.3 ? "medium" : "low" };
+      confidence, controlSize: e.control, caveat };
   }).sort((a, b) => b.explainedShare - a.explainedShare || b.release.publishedOn.localeCompare(a.release.publishedOn));
+
+  // a close call: the data can't tell the top two apart, so neither is named with high confidence
+  const ambiguous = candidates.length > 1 && candidates[0].explainedShare >= 0.3 && candidates[0].explainedShare - candidates[1].explainedShare < CLOSE_CALL;
+  if (ambiguous) for (const c of candidates.slice(0, 2)) if (c.confidence === "high") {
+    c.confidence = "medium";
+    c.caveat = c.caveat ?? `${label2(candidates[0] === c ? candidates[1] : candidates[0])} explains almost as much`;
+  }
 
   // git-bisect view: is the drop explained once releases[0..mid] are applied? find the first "bad" release
   const steps: BisectStep[] = [];
@@ -138,5 +169,5 @@ export function runBisect(input: BisectInput): BisectResult {
     steps.push({ lo, hi, mid, prId: ordered[mid].prId, verdict: bad ? "bad" : "good", explained: Math.round(share * 1000) / 1000 });
     if (bad) { firstBad = ordered[mid]; hi = mid - 1; } else lo = mid + 1;
   }
-  return { series, changePoint, totalDrop: Math.round(totalDrop * 100) / 100, candidates, steps, firstBad };
+  return { series, changePoint, totalDrop: Math.round(totalDrop * 100) / 100, candidates, steps, firstBad, ambiguous };
 }

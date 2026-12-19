@@ -7,12 +7,13 @@ export type MergeOutcome =
   | { kind: "keep_ours" }        // supplier did not change the field: whatever we have stays
   | { kind: "noop" }             // supplier changed it to exactly what we already have
   | { kind: "take_theirs" }      // clean supplier update: we never touched the field
-  | { kind: "conflict"; reason: "both_changed" | "manual_fix" };
+  | { kind: "conflict"; reason: "both_changed" | "manual_fix" | "supplier_cleared" };
 
 /**
  * - theirs == base           → keep ours (no supplier change)
  * - ours == theirs           → no-op
  * - provenance is manual     → conflict (the supplier changed a field the team fixed by hand)
+ * - theirs is empty          → conflict (the supplier sends an empty value: clearing a field is never automatic)
  * - ours == base             → take theirs (clean supplier update)
  * - otherwise                → conflict (both sides changed it differently)
  */
@@ -20,6 +21,7 @@ export function threeWayMerge(base: Value, theirs: Value, ours: Value, provenanc
   if (valuesEqual(theirs, base)) return { kind: "keep_ours" };
   if (valuesEqual(ours, theirs)) return { kind: "noop" };
   if (provenance === "manual") return { kind: "conflict", reason: "manual_fix" };
+  if (theirs === null) return { kind: "conflict", reason: "supplier_cleared" };
   if (valuesEqual(ours, base)) return { kind: "take_theirs" };
   return { kind: "conflict", reason: "both_changed" };
 }
@@ -43,9 +45,19 @@ export interface FeedMergeResult {
   conflicts: FieldMerge[];
   additions: FeedRow[];      // SKUs in the new feed that we do not have yet
   missing: string[];         // our SKUs of this supplier that the new feed no longer contains (flag only)
+  /** Fields the previous feed sent and this one leaves out: shown, never cleared (we keep our value). */
+  dropped: FieldMerge[];
+  /** SKUs in the feed that belong to another supplier: left out of the PR (importing them would take over that product). */
+  foreign: string[];
   /** Manual fixes the supplier now sends itself: the feed caught up with our fix, so it no longer needs protecting. */
   caughtUp: FieldMerge[];
-  stats: { compared: number; keptOurs: number; noop: number; updates: number; conflicts: number; manualProtected: number; caughtUp: number };
+  stats: {
+    compared: number; keptOurs: number; noop: number; updates: number; conflicts: number; manualProtected: number; caughtUp: number;
+    /** Manual fixes a plain import (always take the feed's value) would overwrite: current value ≠ the feed's value. */
+    plainImportOverwrites: number;
+    /** Of those, the ones the three-way merge keeps without asking (the supplier did not change the field). */
+    manualKeptAutomatically: number;
+  };
 }
 
 /** Merges a whole feed version against the previous version and the current catalogue. */
@@ -54,15 +66,26 @@ export function mergeFeed(input: {
   next: FeedRow[];
   catalogue: ProductState[];       // current state of this supplier's products
   provenance: Map<string, Provenance>;
+  /** SKUs that exist in the catalogue under another supplier. */
+  foreignSkus?: ReadonlySet<string>;
 }): FeedMergeResult {
   const prev = new Map(input.previous.map((r) => [r.sku, r.data]));
   const ours = new Map(input.catalogue.map((p) => [p.sku, p]));
-  const result: FeedMergeResult = { updates: [], conflicts: [], additions: [], missing: [], caughtUp: [], stats: { compared: 0, keptOurs: 0, noop: 0, updates: 0, conflicts: 0, manualProtected: 0, caughtUp: 0 } };
+  const result: FeedMergeResult = { updates: [], conflicts: [], additions: [], missing: [], dropped: [], foreign: [], caughtUp: [], stats: { compared: 0, keptOurs: 0, noop: 0, updates: 0, conflicts: 0, manualProtected: 0, caughtUp: 0, plainImportOverwrites: 0, manualKeptAutomatically: 0 } };
 
   for (const row of input.next) {
     const product = ours.get(row.sku);
-    if (!product) { result.additions.push(row); continue; }
+    if (!product) {
+      if (input.foreignSkus?.has(row.sku)) result.foreign.push(row.sku);
+      else result.additions.push(row);
+      continue;
+    }
     const baseRow = prev.get(row.sku) ?? {};
+    for (const [key, base] of Object.entries(baseRow)) {
+      if (key in row.data || base === null) continue;
+      const { attributeKey, locale } = parseFeedKey(key);
+      result.dropped.push({ sku: row.sku, productId: product.id, key, attributeKey, locale, base, theirs: null, ours: product.fields[key] ?? null, outcome: { kind: "keep_ours" } });
+    }
     for (const [key, theirs] of Object.entries(row.data)) {
       const { attributeKey, locale } = parseFeedKey(key);
       const base = baseRow[key] ?? null;
@@ -71,7 +94,9 @@ export function mergeFeed(input: {
       const outcome = threeWayMerge(base, theirs ?? null, cur, prov);
       const fm: FieldMerge = { sku: row.sku, productId: product.id, key, attributeKey, locale, base, theirs: theirs ?? null, ours: cur, outcome };
       result.stats.compared++;
-      if (outcome.kind === "keep_ours") result.stats.keptOurs++;
+      const manualDiffers = prov === "manual" && !valuesEqual(cur, theirs ?? null);
+      if (manualDiffers) result.stats.plainImportOverwrites++;
+      if (outcome.kind === "keep_ours") { result.stats.keptOurs++; if (manualDiffers) result.stats.manualKeptAutomatically++; }
       else if (outcome.kind === "noop") {
         result.stats.noop++;
         if (prov === "manual") { result.caughtUp.push(fm); result.stats.caughtUp++; }
@@ -85,13 +110,15 @@ export function mergeFeed(input: {
   }
   const inNext = new Set(input.next.map((r) => r.sku));
   result.missing = input.catalogue.filter((p) => !inNext.has(p.sku)).map((p) => p.sku).sort();
+  result.foreign.sort();
   return result;
 }
 
 /**
  * How many manual fixes a naive import (always take the feed's value) would overwrite: fields whose current
- * value is a manual fix and differs from the new feed. The three-way merge must bring this to 0.
+ * value is a manual fix and differs from the new feed. The three-way merge overwrites none of them: it keeps the ones
+ * the supplier did not change and asks about the rest (conflicts).
  */
 export function naiveOverwrites(m: FeedMergeResult): number {
-  return m.conflicts.filter((c) => c.outcome.kind === "conflict" && c.outcome.reason === "manual_fix").length;
+  return m.stats.plainImportOverwrites;
 }

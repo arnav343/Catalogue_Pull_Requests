@@ -47,6 +47,21 @@ export function reviewCounts(rows: ReviewRow[]): ReviewCounts {
 
 export interface FixSuggestion { rowId: number; value: Value; why: string }
 
+/** Error-level product rules that fail for `product` on any channel and aren't in `known` (issues it already has). */
+export function newErrors(channels: ChannelDef[], product: ProductState, known: Issue[]): Array<{ channel: string; ruleIndex: number; message: string }> {
+  const out: Array<{ channel: string; ruleIndex: number; message: string }> = [];
+  for (const channel of channels) {
+    let record: ReturnType<typeof render> | null = null;
+    channel.rules.forEach((rule, idx) => {
+      if (rule.severity !== "error" || rule.ruleType === "not_empty_facet") return;
+      if (known.some((b) => b.channel === channel.key && b.ruleIndex === idx)) return;
+      const message = checkRecord(rule, (record ??= render(channel, product)));
+      if (message) out.push({ channel: channel.key, ruleIndex: idx, message });
+    });
+  }
+  return out;
+}
+
 /** The PR attribute (and locale) a channel output field is copied from, when the mapping copies it 1:1. */
 function sourceOf(channel: ChannelDef, outputField: string): { attributeKey: string; locale: string } | null {
   const m = channel.mappings.find((x) => x.outputField === outputField);
@@ -92,8 +107,9 @@ function candidate(issue: Issue, channel: ChannelDef, record: ReturnType<typeof 
 
 /**
  * Suggested fixes for the products this PR breaks: one per PR row whose new value breaks a channel rule that has a
- * mechanical fix (price below the minimum advertised price, out of range, too long). Every suggestion is re-checked:
- * it is offered only if the rule passes with it on that channel.
+ * mechanical fix (price below the minimum advertised price, out of range, too long). Every suggestion is re-checked
+ * against every product rule on every channel: it must pass the rule it fixes and add no failure the PR's value
+ * didn't already have (a price raised to the minimum advertised price can be above another channel's price cap).
  */
 export function suggestFixes(channels: ChannelDef[], impact: Impact, rows: ReviewRow[]): Map<number, FixSuggestion> {
   const out = new Map<number, FixSuggestion>();
@@ -113,9 +129,10 @@ export function suggestFixes(channels: ChannelDef[], impact: Impact, rows: Revie
       if (!row || out.has(row.id)) continue;
       const c = candidate(issue, channel, render(channel, after), normalizeValue(after.fields[key]));
       if (!c || valuesEqual(c.value, after.fields[key])) continue;
-      // re-check: the rule must pass on this channel with the suggested value
+      // re-check: the rule must pass, and no other rule on any channel may start failing because of the suggestion
       const fixed: ProductState = { ...after, fields: { ...after.fields, [key]: c.value } };
       if (checkRecord(channel.rules[issue.ruleIndex], render(channel, fixed)) !== null) continue;
+      if (newErrors(channels, fixed, pi.after).length) continue;
       out.set(row.id, { rowId: row.id, value: c.value, why: `${channel.name}: ${c.why}` });
     }
   }

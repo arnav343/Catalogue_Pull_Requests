@@ -1,5 +1,6 @@
 // Pure generators that turn a bulk-change request into proposals against the current catalogue.
 import type { ProductState } from "../channels/engine";
+import { checkAttributeValue } from "../attributeRules";
 import type { AttributeDef } from "../seed/catalogue";
 import { round2 } from "../seed/rng";
 import { feedKey, parseFeedKey, valuesEqual, type Value } from "../values";
@@ -27,8 +28,15 @@ export function priceRule(products: ProductState[], r: PriceRuleInput): Proposal
   return products.filter((p) => inCategory(p, r.category) && typeof p.fields[r.field] === "number").map((p) => {
     const cur = p.fields[r.field] as number;
     const next = r.mode === "percent" ? cur * (1 + r.amount / 100) : cur + r.amount;
-    return proposal(p, r.field, Math.max(0, round2(next)));
+    return proposal(p, r.field, round2(next)); // not clamped: a result ≤ €0 is refused by the caller (priceRuleProblems)
   }).filter(nonNull);
+}
+
+/** Products a price rule would take to €0 or below: the rule is refused instead of silently clamping them. */
+export function priceRuleProblems(proposals: Proposal[], skuOf: (productId: number) => string = String): string | null {
+  const bad = proposals.filter((p) => typeof p.proposedValue === "number" && p.proposedValue <= 0);
+  if (!bad.length) return null;
+  return `This rule would set ${bad.length} price${bad.length === 1 ? "" : "s"} to €0 or less (e.g. ${bad.slice(0, 3).map((p) => `${skuOf(p.productId)} → €${p.proposedValue}`).join(", ")}). Use a smaller amount or a percentage.`;
 }
 
 /** Moves every product in `from` (and its sub-categories) to `to`, keeping sub-category suffixes. */
@@ -105,7 +113,10 @@ export function csvImport(text: string, attributes: AttributeDef[], products: Pr
         const n = Number(raw.replace(",", "."));
         if (!Number.isFinite(n)) { errors.push(`Line ${line}: "${raw}" is not a number for ${col.key}.`); return; }
         v = n;
-      } else if (col.attr.type === "enum" && col.attr.options && !col.attr.options.includes(raw)) {
+      }
+      const bad = col.attr.type === "enum" ? null : checkAttributeValue(col.attr, v);
+      if (bad) { errors.push(`Line ${line} (${r[0]}): ${bad}.`); return; }
+      if (col.attr.type === "enum" && col.attr.options && !col.attr.options.includes(raw)) {
         errors.push(`Line ${line}: "${raw}" is not an allowed value for ${col.key} (it will still be proposed).`);
       }
       const prop = proposal(p, col.key, v);
@@ -126,17 +137,21 @@ export interface ManualEditResult { proposals: Proposal[]; errors: string[] }
 function editSchema(attr: AttributeDef) {
   // trim text; "" and null both mean "clear the field"
   const clean = (v: unknown) => (typeof v === "string" ? (v.trim() === "" ? null : v.trim()) : v);
+  const contract = (v: unknown, ctx: z.RefinementCtx) => {
+    const problem = checkAttributeValue(attr, v as Value);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  };
   if (attr.type === "number") {
     const msg = `${attr.label} must be a number`;
     return z.preprocess((v) => { const c = clean(v); return typeof c === "string" ? Number(c.replace(",", ".")) : c; },
-      z.number({ error: msg }).refine(Number.isFinite, msg).nullable());
+      z.number({ error: msg }).refine(Number.isFinite, msg).superRefine(contract).nullable());
   }
   if (attr.type === "enum") {
     const opts = attr.options ?? [];
     return z.preprocess(clean, z.string({ error: `${attr.label} must be text` })
       .refine((v) => opts.includes(v), `Not an allowed value for ${attr.label} (allowed: ${opts.join(", ")})`).nullable());
   }
-  if (attr.type === "text") return z.preprocess(clean, z.string({ error: `${attr.label} must be text` }).nullable());
+  if (attr.type === "text") return z.preprocess(clean, z.string({ error: `${attr.label} must be text` }).superRefine(contract).nullable());
   return null; // list attributes are not editable in the form
 }
 

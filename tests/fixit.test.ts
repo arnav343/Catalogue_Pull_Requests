@@ -1,6 +1,6 @@
 // Fix-it agent (pure part): diagnosis of failing channel rules, rewrite checks and the offline fallback, on seed data.
 import { describe, expect, it } from "vitest";
-import { checkRewrite, checkRewrites, diagnose, numbersIn, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin } from "@/lib/agents/fixit";
+import { checkRewrite, checkRewrites, diagnose, splitPassing, numbersIn, shortenToFit, splitSentences, type Diagnosis, type FieldOrigin } from "@/lib/agents/fixit";
 import { evaluate } from "@/lib/channels/engine";
 import { productsFromState, provenanceFromState } from "@/lib/channels/state";
 import { buildDataset } from "@/lib/seed/dataset";
@@ -118,6 +118,21 @@ describe("offline fallback on the marketplace's new 60-character title limit (in
     expect(c.ok).toBe(true);
     expect(c.impact.newErrors).toBe(0);
     expect(c.impact.fixedErrors).toBeGreaterThanOrEqual(d.targets.length);
+  });
+
+  it("one listing it can't fix doesn't block the rest: a partial PR with the passing rewrites and a list of the others", () => {
+    if (d.kind !== "rewrite_text") return;
+    const rewrites = d.targets.map((x) => ({ sku: x.sku, text: shortenToFit(x, d.max)! }));
+    rewrites[0] = { ...rewrites[0], text: rewrites[0].text.slice(0, 40) + " 999" }; // adds a number: fails its own check
+    const unfixable = rewrites.pop()!;                                                // no rewrite at all
+    const first = checkRewrites({ channels: ds.channels, catalogue, diagnosis: d, rewrites });
+    expect(first.ok).toBe(false);
+    const { passing, leftOut } = splitPassing(first, rewrites);
+    expect(leftOut.map((l) => l.sku).sort()).toEqual([rewrites[0].sku, unfixable.sku].sort());
+    expect(passing).toHaveLength(d.targets.length - 2);
+    const partial = checkRewrites({ channels: ds.channels, catalogue, diagnosis: d, rewrites: passing, requireAll: false });
+    expect(partial.ok).toBe(true);
+    expect(partial.impact.newErrors).toBe(0);
   });
 
   it("keeps the first clause and returns null when nothing can be dropped", () => {

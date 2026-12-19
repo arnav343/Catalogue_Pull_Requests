@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
-import { categoryRemap, csvImport, generateManualEditPr, priceRule, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
+import { categoryRemap, csvImport, generateManualEditPr, priceRule, priceRuleProblems, valueRename, type EditInput, type PriceRuleInput } from "@/lib/pr/generators";
 import { applySuggestedFixes, createPullRequest, createRevertPr, fixPrRow, loadAttributes, loadCatalogue, mergePullRequest, PrError, rejectPullRequest, resolveConflictRow, bulkResolveConflicts, reviewProduct, type NewPrRow } from "@/lib/pr/service";
 import { USER_COOKIE, userName } from "@/lib/users";
 import { fieldName } from "@/lib/values";
@@ -41,7 +41,10 @@ export async function createPriceRulePr(form: FormData) {
   const { products } = await loadCatalogue();
   // "Price rule: List price −12% in Packaging > Shipping Boxes" (a real minus sign, € for fixed amounts)
   const amount = `${r.amount > 0 ? "+" : "−"}${r.mode === "percent" ? `${Math.abs(r.amount)}%` : `€${Math.abs(r.amount)}`}`;
-  await create("price_rule", `Price rule: ${fieldName(r.field)} ${amount} in ${r.category}`, priceRule([...products.values()], r), back);
+  const rows = priceRule([...products.values()], r);
+  const problem = priceRuleProblems(rows, (id) => products.get(id)?.sku ?? String(id));
+  if (problem) redirect(`${back}&error=${encodeURIComponent(problem)}`);
+  await create("price_rule", `Price rule: ${fieldName(r.field)} ${amount} in ${r.category}`, rows, back);
 }
 
 export async function createRemapPr(form: FormData) {

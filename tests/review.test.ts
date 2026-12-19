@@ -92,3 +92,22 @@ describe("shortenText", () => {
     expect(shortenText("x".repeat(80), 60)).toHaveLength(60);
   });
 });
+
+describe("suggested fixes are re-checked on every channel", () => {
+  it("no suggestion when the minimum advertised price breaks another channel's price cap", () => {
+    // a channel that caps the list price below some products' minimum advertised price
+    const impact = preview(rows);
+    const caps = impact.breakingProductIds.map((id) => Number(catalogue.get(id)!.fields.min_advertised_price)).sort((a, b) => a - b);
+    const cap = caps[Math.floor(caps.length / 2)] - 0.01; // about half the suggested prices end up above the cap
+    const capped = { key: "capped", name: "Capped shop", mappings: [{ outputField: "price", attributeKey: "list_price", transform: "number" as const, params: {} }],
+      rules: [{ ruleType: "range" as const, field: "price", params: { max: cap }, severity: "error" as const }] };
+    const channels = [...CHANNELS, capped] as typeof CHANNELS;
+    const withCap = computeImpact(channels, catalogue, rows);
+    const s = suggestFixes(channels, withCap, rows);
+    // blocked: the suggestion (the MAP) is above the cap while the PR's own price was not
+    const blocked = withCap.breakingProductIds.filter((id) => Number(catalogue.get(id)!.fields.min_advertised_price) > cap
+      && Number(rows.find((r) => r.productId === id)!.proposedValue) <= cap).length;
+    expect(blocked).toBeGreaterThan(0);
+    expect(s.size).toBe(18 - blocked);
+  });
+});

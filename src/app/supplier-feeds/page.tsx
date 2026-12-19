@@ -47,9 +47,13 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px]">
                           <span className={naiveOverwrites(m) ? "text-danger" : "text-muted"}><CircleX size={13} className="mr-1 inline align-[-2px]" aria-hidden />A plain import would overwrite {naiveOverwrites(m)} manual fixes</span>
-                          <span className="text-success"><CircleCheck size={13} className="mr-1 inline align-[-2px]" aria-hidden />Three-way merge overwrites 0</span>
+                          {naiveOverwrites(m) > 0 && (
+                            <span className="text-success"><CircleCheck size={13} className="mr-1 inline align-[-2px]" aria-hidden />Three-way merge overwrites 0 without asking: {m.stats.manualKeptAutomatically} kept (supplier didn&apos;t change them), {m.stats.manualProtected} for you to decide</span>
+                          )}
                         </div>
                         {m.missing.length > 0 && <div className="mt-1 text-[13px] text-attention">{m.missing.length} SKUs missing from this feed (flagged, never deleted): <span className="font-mono">{m.missing.join(", ")}</span></div>}
+                        {m.dropped.length > 0 && <div className="mt-1 text-[13px] text-attention">{m.dropped.length} field{m.dropped.length === 1 ? "" : "s"} the previous feed sent and this one leaves out (kept as they are, never cleared): <span className="font-mono">{m.dropped.slice(0, 8).map((d) => `${d.sku} ${d.key}`).join(", ")}{m.dropped.length > 8 ? ", …" : ""}</span></div>}
+                        {m.foreign.length > 0 && <div className="mt-1 text-[13px] text-attention">{m.foreign.length} SKU{m.foreign.length === 1 ? "" : "s"} in this feed belong{m.foreign.length === 1 ? "s" : ""} to another supplier (left out of the pull request): <span className="font-mono">{m.foreign.join(", ")}</span></div>}
                       </>
                     )}
                     {m && m.caughtUp.length > 0 && (

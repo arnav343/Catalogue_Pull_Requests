@@ -46,7 +46,9 @@ describe("mergeFeed on the seeded supplier feeds", () => {
     expect(m.conflicts).toHaveLength(25);
     expect(m.conflicts.every((c) => c.outcome.kind === "conflict" && c.outcome.reason === "manual_fix")).toBe(true);
     expect(m.conflicts.map((c) => `${c.sku}|${c.key}`).sort()).toEqual(ds.incidents.supplierMerge.conflictFields.map((f) => `${f.sku}|${f.field}`).sort());
-    expect(naiveOverwrites(m)).toBe(25);
+    // a plain import overwrites these 25 and every other manual fix the feed still sends the old value for
+    expect(naiveOverwrites(m)).toBe(m.stats.manualProtected + m.stats.manualKeptAutomatically);
+    expect([m.stats.manualProtected, m.stats.manualKeptAutomatically, naiveOverwrites(m)]).toEqual([25, 17, 42]);
     expect(m.additions.map((a) => a.sku)).toEqual(["KUG-2001", "KUG-2002", "KUG-2003", "KUG-2004", "KUG-2005"]);
     expect(m.missing).toHaveLength(3);
     expect(m.updates.length).toBeGreaterThan(80);
@@ -70,5 +72,34 @@ describe("mergeFeed on the seeded supplier feeds", () => {
     expect(m.caughtUp.every((c) => c.key === "name@en" && provenance.get(`${c.productId}|${c.attributeKey}|${c.locale}`) === "manual")).toBe(true);
     expect(m.caughtUp.some((c) => m.conflicts.some((x) => x.sku === c.sku && x.key === c.key))).toBe(false);
     expect(run("A").stats.caughtUp).toBe(0);
+  });
+});
+
+describe("what a feed leaves out or doesn't own", () => {
+  const ds = buildDataset();
+  const catalogue = productsFromState(ds.state, ds.products);
+  const provenance = provenanceFromState(ds.state);
+  const feed = (sup: string, v: number) => ds.feeds.find((f) => f.supplier === sup && f.version === v)!;
+  const mine = (sup: string) => [...catalogue.values()].filter((p) => ds.products[p.id - 1].supplier === sup);
+
+  it("an explicit empty value is a decision, never a silent clear", () => {
+    expect(threeWayMerge("a", null, "a", "supplier")).toEqual({ kind: "conflict", reason: "supplier_cleared" });
+    expect(threeWayMerge("a", null, "b", "manual")).toEqual({ kind: "conflict", reason: "manual_fix" });
+  });
+
+  it("a field the supplier stops sending is listed and kept, not cleared", () => {
+    const next = feed("A", 2).rows.map((r, i) => (i === 0 ? { ...r, data: Object.fromEntries(Object.entries(r.data).filter(([k]) => k !== "weight_kg")) } : r));
+    const m = mergeFeed({ previous: feed("A", 1).rows, next, catalogue: mine("A"), provenance });
+    expect(m.dropped.map((d) => [d.sku, d.key])).toEqual([[next[0].sku, "weight_kg"]]);
+    expect([...m.updates, ...m.conflicts].some((u) => u.sku === next[0].sku && u.key === "weight_kg")).toBe(false);
+  });
+
+  it("another supplier's SKU in the feed is left out, not imported as a new product", () => {
+    const other = mine("B")[0];
+    const next = [...feed("A", 2).rows, { sku: other.sku, data: { name: "Hijacked" } }];
+    const m = mergeFeed({ previous: feed("A", 1).rows, next, catalogue: mine("A"), provenance, foreignSkus: new Set(mine("B").map((p) => p.sku)) });
+    expect(m.foreign).toEqual([other.sku]);
+    expect(m.additions.map((a) => a.sku)).not.toContain(other.sku);
+    expect(m.additions).toHaveLength(5);
   });
 });

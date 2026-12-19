@@ -137,7 +137,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
           withUs={{ headline: contract ? `Cause found: ${label(top.release)}, not one of our releases` : `Cause found: PR #${top.release.prId}`, lines: [
             `${steps.length} bisect step${steps.length === 1 ? "" : "s"}, ${products} products checked in ${Math.round(ms)} ms`,
             `explains ${Math.round(top.explainedShare * 100)}% of the drop (${top.confidence} confidence)`,
-            contract ? "the channel changed its rules: fix the listings, there is nothing of ours to revert" : "one click opens a revert pull request",
+            contract ? "the channel changed its rules: fix the listings, there is nothing of ours to revert" : top.confidence === "high" ? "one click opens a revert pull request" : "not certain enough to offer a revert: check the candidates below",
           ] }} />
       )}
       <Box title={`${METRIC_LABEL[params.metric]} · ${facts.channel}${facts.filter ? ` · ${facts.filter}` : ""}`}>
@@ -149,6 +149,7 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
           <div className="space-y-3 p-4">
             <div className="text-base font-semibold">{top.release.title}</div>
             <div className="text-muted">{contract.channelName} changed its rules on {top.release.publishedOn}. None of our releases explains the drop: the new rule rejected {top.touched} listings in this selection, and they explain {Math.round(top.explainedShare * 100)}% of it. Fields: {top.release.fields.join(", ")}</div>
+            {top.caveat && <p className="text-attention"><TriangleAlert size={13} className="mr-1 inline align-[-2px]" aria-hidden />Not high confidence: {top.caveat}.</p>}
             <table className="w-full text-[13px]"><tbody>
               {rejectedSample.map((s) => (
                 <tr key={s.sku} className="border-t border-border"><td className="px-2 py-1 font-mono"><Link className="link" href={`/catalogue/${s.sku}`}>{s.sku}</Link></td>
@@ -177,10 +178,11 @@ async function BisectResultView({ params, runId }: { params: BisectParams; runId
                   <td className="bg-del-bg px-2 py-1">{formatValue(s.old_value)}</td><td className="bg-add-bg px-2 py-1">{formatValue(s.new_value)}</td></tr>
               ))}
             </tbody></table>
-            <form action={revertAction}><input type="hidden" name="prId" value={top.release.prId} /><input type="hidden" name="run" value={runId} />
+            {top.caveat && <p className="text-attention"><TriangleAlert size={13} className="mr-1 inline align-[-2px]" aria-hidden />Not high confidence: {top.caveat}.</p>}
+            {top.confidence === "high" ? <form action={revertAction}><input type="hidden" name="prId" value={top.release.prId} /><input type="hidden" name="run" value={runId} />
               <SubmitButton className={btn("secondary")} pendingLabel="Opening revert…"><Undo2 size={14} className="mr-1 inline align-[-2px]" aria-hidden />Create revert PR for #{top.release.prId}</SubmitButton>
               <span className="ml-2 text-xs text-muted">Opens a pull request with the old values (impact preview included); nothing is published until it is merged.</span>
-            </form>
+            </form> : <p className="text-xs text-muted">No revert offered below high confidence: a wrong revert undoes good work. Narrow the window or the category and run bisect again, or open the PR and check its results.</p>}
             <p><Link className="link" href={`/pull-requests/${top.release.prId}?tab=results&rch=${params.channel}`}><ChartLine size={14} className="mr-1 inline align-[-2px]" aria-hidden />See what #{top.release.prId} did to sales, measured against untouched products →</Link></p>
           </div>
         </Box>

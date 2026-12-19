@@ -214,23 +214,29 @@ function Banner({ r, verdict, main, others, name, treated, scope, impact }: {
 /** Open pull requests: what the predicted rejections would cost, priced from what rejected listings cost before. */
 export function RevenueAtRisk({ risks, names, dataTo }: { risks: ChannelRisk[]; names: Record<string, string>; dataTo: string }) {
   if (!risks.length) return null;
-  const total = risks.reduce((s, r) => ({ expected: s.expected + r.expected, low: s.low + r.low, high: s.high + r.high }), { expected: 0, low: 0, high: 0 });
+  const total = risks.reduce((s, r) => ({ upper: s.upper + r.upperBound, expected: s.expected + r.expected, low: s.low + r.low, high: s.high + r.high }), { upper: 0, expected: 0, low: 0, high: 0 });
   if (total.high === 0) return null; // e.g. only new SKUs with no sales yet: nothing to lose
-  const ev = risks[0].evidence;
-  const loss = risks[0].lossShare;
+  const calibrated = risks.filter((r) => r.lossShare);
+  const others = [...new Map(risks.flatMap((r) => r.otherEvidence).map((x) => [`${x.prId}|${x.channel}`, x])).values()];
   return (
     <Box title={<span><Euro size={15} className="mr-1 inline align-[-2px] text-muted" aria-hidden />Revenue at risk if merged <span className="text-xs font-normal text-muted">next 28 days, from the last 28 days of sales (to {fmtIso(dataTo)})</span></span>}>
       <div className="space-y-2 p-4">
-        <div className="text-xl font-semibold text-danger">{eur(total.expected)} <span className="text-sm font-normal text-muted">range {eur(total.low)} – {eur(total.high)}</span></div>
+        <div className="text-xl font-semibold text-danger">{eur(total.upper)} <span className="text-sm font-normal text-muted">upper bound: every euro these listings made in the last 28 days</span></div>
+        <div className="text-sm">
+          {calibrated.length
+            ? <>Calibrated estimate: <b className="tabular">{eur(total.expected)}</b> <span className="text-muted">(range {eur(total.low)} – {eur(total.high)}), from rejections measured on the same channel</span></>
+            : <>Calibrated estimate: <span className="text-muted">not available yet. No rejected listings have been measured on {risks.map((r) => names[r.channel] ?? r.channel).join(" or ")}, so the upper bound is the honest figure.</span></>}
+        </div>
         <ul className="space-y-1">
           {risks.map((r) => (
-            <li key={r.channel}><ChannelIcon channel={r.channel} className="mr-1" /><b>{names[r.channel] ?? r.channel}</b>: {r.products} listing{r.products === 1 ? "" : "s"} would be rejected. These products made {eur(r.baseline)} there in the last 28 days; expected loss {eur(r.expected)} ({eur(r.low)} – {eur(r.high)}).</li>
+            <li key={r.channel}><ChannelIcon channel={r.channel} className="mr-1" /><b>{names[r.channel] ?? r.channel}</b>: {r.products} listing{r.products === 1 ? "" : "s"} would be rejected. These products made {eur(r.baseline)} there in the last 28 days.{" "}
+              {r.lossShare && r.evidence.length ? <>Past rejections here lost {pctAbs(r.lossShare.value)} of that revenue ({r.evidence.map((x, i) => <span key={x.prId}>{i ? ", " : ""}<Link className="link" href={x.href}>{x.label}</Link>: {pct(x.lift)}</span>)}): expected loss {eur(r.expected)} ({eur(r.low)} – {eur(r.high)}).</>
+                : <>No past rejection measured on this channel yet.</>}</li>
           ))}
         </ul>
-        <p className="text-xs text-muted">
-          {loss && ev.length ? <>Learned from {ev.length} past release{ev.length === 1 ? "" : "s"} where the preview predicted rejected listings: they lost {pctAbs(loss.value)} of that revenue ({ev.map((x, i) => <span key={`${x.prId}${x.channel}`}>{i ? ", " : ""}<Link className="link" href={x.href}>{x.label}</Link> on {names[x.channel] ?? x.channel}: {pct(x.lift)}</span>)}).</>
-            : <>No past release has measured what rejected listings cost yet, so this assumes the full revenue is lost.</>}
-        </p>
+        {others.length > 0 && <p className="text-xs text-muted">
+          Not used here: rejections measured on other channels ({others.map((x, i) => <span key={`${x.prId}${x.channel}`}>{i ? ", " : ""}<Link className="link" href={x.href}>{x.label}</Link> on {names[x.channel] ?? x.channel}: {pct(x.lift)}</span>)}). A rejected listing costs different amounts on different channels.
+        </p>}
       </div>
     </Box>
   );

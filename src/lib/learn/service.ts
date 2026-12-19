@@ -1,6 +1,6 @@
 // Fix Replay: mines the history for the team's recurring fixes, shows what each would still fix, stores the team's
 // decisions, applies an active rule to existing products (one pull request) and to new supplier data (feed PRs).
-import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { db, type Executor } from "@/db/client";
 import * as s from "@/db/schema";
 import type { ChannelDef } from "../channels/engine";
@@ -11,6 +11,7 @@ import {
   applyTransform, describeTransform, fixEventsFromHistory, inScope, mineFixes, replayRules,
   type AttrType, type Candidate, type Evidence, type HistoryCommit, type LearnedRule, type NotLearned, type Transform,
 } from "./fixMiner";
+import { inIds } from "@/db/inIds";
 
 export type RuleStatus = (typeof s.learnedRuleStatus.enumValues)[number];
 type StoredRule = typeof s.learnedRules.$inferSelect;
@@ -270,6 +271,6 @@ export interface LearnedRuleInfo { id: number; description: string; evidence: Ev
 /** The rules behind the learned values of a pull request (for badges and links). */
 export async function rulesById(ids: number[]): Promise<Map<number, LearnedRuleInfo>> {
   if (!ids.length) return new Map();
-  const rows = await db.select().from(s.learnedRules).where(inArray(s.learnedRules.id, [...new Set(ids)]));
+  const rows = await db.select().from(s.learnedRules).where(inIds(s.learnedRules.id, new Set(ids)));
   return new Map(rows.map((r) => [r.id, { id: r.id, description: describeTransform(r.transform), evidence: r.evidence }]));
 }

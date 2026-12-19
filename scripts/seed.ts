@@ -100,7 +100,7 @@ async function main() {
     })));
   }
 
-  if (!lite) writeDemoDoc(ds, sales.length);
+  if (!lite && process.env.SEED_NO_DOC !== "1") writeDemoDoc(ds, sales.length);
   console.log(`seeded ${ds.products.length} products, ${ds.commits.length} commits, ${ds.state.size} fields, ${ds.feeds.length} feeds, ${sales.length} sales rows in ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 }
 

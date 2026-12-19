@@ -1,5 +1,5 @@
 // Database side of pull requests: load catalogue/channels, create, preview, merge, reject.
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, type Executor } from "@/db/client";
 import * as s from "@/db/schema";
 import { lockMain, writeCommit } from "../commits/write";
@@ -11,6 +11,7 @@ import { parseEditValue } from "./generators";
 import { rowDecision, suggestFixes } from "./review";
 import { revertProposals } from "./revert";
 import { countManualOverwrites, summarizeImpact } from "./summary";
+import { inIds } from "@/db/inIds";
 
 export type PrKind = (typeof s.prKind.enumValues)[number];
 
@@ -186,7 +187,7 @@ export async function mergePullRequest(id: number, opts: { mergedBy: string; exc
         productId, attributeKey, locale, newValue: proposedValue, provenance: restored.get(fieldKey(productId, attributeKey, locale)) ?? null,
       })),
     });
-    if (excludedIds.size) await tx.update(s.prChanges).set({ excluded: true }).where(inArray(s.prChanges.id, [...excludedIds]));
+    if (excludedIds.size) await tx.update(s.prChanges).set({ excluded: true }).where(inIds(s.prChanges.id, excludedIds));
     await tx.insert(s.releases).values({ prId: pr.id, publishedAt: now });
     const done = await tx.update(s.pullRequests).set({ status: "merged", mergedAt: now, mergeCommitId: written.commitId, impactSummary: summary })
       .where(and(eq(s.pullRequests.id, pr.id), eq(s.pullRequests.status, "open"))).returning({ id: s.pullRequests.id });
@@ -205,7 +206,7 @@ async function provenanceBefore(tx: Executor, revertedPrId: number, fields: Prop
   const rows = await tx.select({
     productId: s.changes.productId, attributeKey: s.changes.attributeKey, locale: s.changes.locale, provenance: s.changes.provenance, authorType: s.commits.authorType,
   }).from(s.changes).innerJoin(s.commits, eq(s.commits.id, s.changes.commitId))
-    .where(and(inArray(s.changes.productId, [...new Set(fields.map((f) => f.productId))]), sql`${s.changes.commitId} < ${reverted.commitId}`))
+    .where(and(inIds(s.changes.productId, new Set(fields.map((f) => f.productId))), sql`${s.changes.commitId} < ${reverted.commitId}`))
     .orderBy(asc(s.changes.id));
   for (const r of rows) {
     const key = fieldKey(r.productId, r.attributeKey, r.locale);
@@ -308,10 +309,10 @@ export async function bulkResolveConflicts(prId: number, attributeKey: string, l
     if (opts.onlyManual && rows.length) {
       const manual = new Set((await tx.select({ productId: s.fieldState.productId }).from(s.fieldState).where(and(
         eq(s.fieldState.attributeKey, attributeKey), eq(s.fieldState.locale, locale), eq(s.fieldState.provenance, "manual"),
-        inArray(s.fieldState.productId, rows.map((r) => r.productId))))).map((r) => r.productId));
+        inIds(s.fieldState.productId, rows.map((r) => r.productId))))).map((r) => r.productId));
       rows = rows.filter((r) => manual.has(r.productId));
     }
-    if (rows.length) await tx.update(s.prChanges).set({ resolution, customValue: null }).where(inArray(s.prChanges.id, rows.map((r) => r.id)));
+    if (rows.length) await tx.update(s.prChanges).set({ resolution, customValue: null }).where(inIds(s.prChanges.id, rows.map((r) => r.id)));
     return rows.length;
   });
 }

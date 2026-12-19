@@ -83,9 +83,11 @@ describe("statistics", () => {
     const daily = new Array(28).fill(10);
     const none = revenueAtRisk(daily, 5, []);
     expect(none.expected).toBeCloseTo(280, 6);
+    expect(none.upperBound).toBeCloseTo(280, 6);
     expect(none.lossShare).toBeNull();
     const half = revenueAtRisk(daily, 5, [{ lift: -0.5, se: 0.05 }]);
     expect(half.expected).toBeCloseTo(140, 6);
+    expect(half.upperBound).toBeCloseTo(280, 6);
     expect(half.low).toBeLessThan(half.expected);
     expect(half.high).toBeGreaterThan(half.expected);
   });
