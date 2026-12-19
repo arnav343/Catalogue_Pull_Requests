@@ -63,7 +63,7 @@ export default async function SupplierFeedsPage({ searchParams }: { searchParams
                           {m.stats.caughtUp > 0 && <span className="text-success"><CircleCheck size={13} className="mr-1 inline align-[-2px]" aria-hidden />supplier caught up with {m.stats.caughtUp} of your fixes</span>}
                         </div>
                         <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[13px]">
-                          <span className={naiveOverwrites(m) ? "text-danger" : "text-muted"}><CircleX size={13} className="mr-1 inline align-[-2px]" aria-hidden />A plain import would overwrite {naiveOverwrites(m)} manual fixes</span>
+                          <span className={naiveOverwrites(m) ? "text-danger" : "text-muted"}><CircleX size={13} className="mr-1 inline align-[-2px]" aria-hidden />A plain import would overwrite {naiveOverwrites(m)} manual fixes{m.stats.manualProtected > 0 && m.stats.manualKeptAutomatically > 0 && `: ${m.stats.manualProtected} the supplier changed, ${m.stats.manualKeptAutomatically} it resent unchanged`}</span>
                           {naiveOverwrites(m) > 0 && (
                             <span className="text-success"><CircleCheck size={13} className="mr-1 inline align-[-2px]" aria-hidden />Three-way merge overwrites 0 without asking: {m.stats.manualKeptAutomatically} kept (supplier didn&apos;t change them), {m.stats.manualProtected} for you to decide</span>
                           )}

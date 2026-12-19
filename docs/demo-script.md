@@ -53,7 +53,7 @@ sources (supplier / manual / rule / import) and the last commit per field.
 ## 1:50 — Incident 1: supplier feed vs the team's manual fixes (60 s)
 
 1. **Supplier feeds**: supplier A v2 shows *93 clean updates · 25 conflicts · 5 new SKUs · 3 SKUs missing* and
-   **"a naive import would overwrite 25 manual fixes"**.
+   **"a plain import would overwrite 42 manual fixes: 25 the supplier changed, 17 it resent unchanged"**.
 2. **Open merge pull request** → PR **#44**, **Conflicts** tab: base (previous feed) / supplier (new feed) / ours,
    who made our edit, and a plain-language explanation per conflict.
 3. **Bulk resolve**: for `name@en`, `description@en` and `material`, *always keep ours* (only where ours is a manual
